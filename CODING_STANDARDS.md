@@ -30,15 +30,15 @@ Keep it stable. A change to a name, a signature, a raised exception or a dataset
 the issue asks for it, and then README.md changes with it.
 
 - `get_code_env_frames(client, env_name, env_lang="PYTHON", node_label="local", include_raw_desc=False)`:
-  one code env. **Raises** `CodeEnvReadError` when the env cannot be read (unknown env, missing rights),
+  one code env, with an empty `nodes`. **Raises** `CodeEnvReadError` when the env cannot be read (unknown env, missing rights),
   naming node, language and env, chained to the DSS error.
 - `get_all_code_env_frames(client, node_label="local", languages=("PYTHON",), name_pattern=None, include_raw_desc=False)`:
   all code envs. An env that cannot be read or parsed becomes a row in `errors`; the run continues
-  (ADR 0001). **Raises** `NodeReadError` when the env list itself cannot be read. Progress goes to the
-  module logger.
+  (ADR 0001). Also reads the node default env into `nodes` (admin rights needed; otherwise an `errors` row).
+  **Raises** `NodeReadError` when the env list itself cannot be read. Progress goes to the module logger.
 - Exceptions: every error the module raises derives from `CodeEnvInventoryError`: `CodeEnvReadError`,
   `NodeReadError`, `UnknownTableError` (also a `ValueError`), `DestinationError` (`TypeError`).
-- `CodeEnvFrames`: dataclass with `packages`, `configs`, `permissions`, `errors` DataFrames;
+- `CodeEnvFrames`: dataclass with `packages`, `configs`, `permissions`, `nodes`, `errors` DataFrames;
   `CodeEnvFrames.concat([...])` merges nodes; `error_frames(node_label, error)` records a failed node.
 - Views on `frames.packages`: `find_package`, `package_matrix`, `version_spread`, `requested_issues`.
 - Outputs: `write_dss_datasets(frames, {table: dataset})`, `write_csv_files(frames, destination, ...)`,
@@ -53,9 +53,12 @@ module.
 
 - `DATASET_COLUMNS` is the single source of truth for the columns and their order. Adding a column
   means: the constant, the row builder, and a test (`test_columns_follow_dataset_definitions`).
-- The four datasets keep their columns when empty. Views (matrix, spread, issues) are written only
+- The five datasets keep their columns when empty. Views (matrix, spread, issues) are written only
   when they have rows. The matrix is never written to a DSS dataset (its columns change per run).
-- Shared identity columns: `node`, `env_lang`, `env_name` (+ `version_id` in packages and configs).
+- Shared identity columns: `node`, `env_lang`, `env_name` (+ `version_id` in packages and configs); `nodes` has
+  `node` only.
+- `nodes` has one row per node in the run, unreachable nodes included. `default_python_env` is a code env name,
+  `BUILTIN` (no default set: projects get the built-in env) or empty (unknown).
 - `permissions` is per env, never per version. Owner and "usable by all" are rows
   (`grantee_type` = owner / everyone) next to group and user grants.
 - Package names are compared after PEP 503 normalisation (`normalize_package_name`).

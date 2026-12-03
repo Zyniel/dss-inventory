@@ -1,15 +1,16 @@
 # dss-inventory
 
 Code env inventory for Dataiku DSS 13.2: for one code env or for all code envs of a node,
-get pandas DataFrames of **requested vs installed packages**, **configuration** and **permissions**.
+get pandas DataFrames of **requested vs installed packages**, **configuration**, **permissions** and each
+node's **default env**.
 
-Read-only, one API call per code env, no usage lookup.
+Read-only: one API call per code env, plus one per node for its default env; no usage lookup.
 
 ## Use it in DSS
 
 1. Copy `src/codeenv_inventory.py` into the project library (`Libraries > lib/python/`).
-2. Create a Python recipe with no input and 4 dataset outputs
-   (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `codeenv_errors`)
+2. Create a Python recipe with no input and 5 dataset outputs
+   (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `codeenv_nodes`, `codeenv_errors`)
    and paste `dss/recipe_codeenv_inventory.py` into it.
 3. List the nodes to read in the project variable `codeenv_inventory_nodes`
    (`url` null for the node running the recipe):
@@ -20,7 +21,8 @@ Read-only, one API call per code env, no usage lookup.
    ]}
    ```
    Store each remote node's API key as a user secret under the name given in `secret`.
-4. Run it as an admin, or a user with *Manage all code envs* on every listed node.
+4. Run it as an admin, or a user with *Manage all code envs* on every listed node. Without admin rights, each
+   node's default env stays empty in `codeenv_nodes`, with a row in `codeenv_errors`.
 5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
    Excel workbook and CSV files. The CSVs are UTF-8 with `;` separators and, since 2026-12-03, no BOM.
    To open them in Excel, use the workbook from the same run, or set `CSV_INCLUDE_BOM = True` in the recipe
@@ -45,13 +47,14 @@ cei.find_package(frames.packages, "pandas")
 cei.package_matrix(frames.packages, ["pandas", "numpy"])
 ```
 
-## The four DataFrames
+## The five DataFrames
 
 | DataFrame | One row per | Key columns |
 |---|---|---|
 | `packages` | code env (x version) x package | `requested_spec`, `installed_version`, `status` |
 | `configs` | code env (x version) | `python_interpreter`, `core_packages_set`, `env_owner`, `usable_by_all` |
 | `permissions` | code env x grantee | `grantee_type`, `grantee`, `can_use`, `can_update`, `can_manage_users` |
+| `nodes` | node (all code envs only) | `default_python_env`: the env projects get when they choose none, `BUILTIN` for DSS's built-in env, empty when unknown |
 | `errors` | code env or node that could not be read | `error` |
 
 Columns are fixed by `DATASET_COLUMNS` in the module, and kept even when a DataFrame is empty.

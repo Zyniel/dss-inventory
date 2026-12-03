@@ -509,6 +509,66 @@ def test_permissions_env_without_grants_has_no_rows(frames: cei.CodeEnvFrames) -
     assert "forbidden_env" not in set(frames.permissions["env_name"])
 
 
+# --- nodes DataFrame -------------------------------------------------------
+
+STD_ENV = "cdp-std-py310-2026q4"  # the node default env of FakeClient
+
+
+def node_level_errors(frames: cei.CodeEnvFrames) -> pd.DataFrame:
+    """Rows of the errors DataFrame about a whole node rather than one code env."""
+    return frames.errors[frames.errors["env_lang"].isna() & frames.errors["env_name"].isna()]
+
+
+def test_nodes_name_the_node_default_env(frames: cei.CodeEnvFrames) -> None:
+    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", STD_ENV)]
+    assert node_level_errors(frames).empty
+
+
+@pytest.mark.parametrize(
+    "general_settings",
+    [{"codeEnvs": {"defaultPythonEnv": None}}, {"codeEnvs": {"defaultPythonEnv": ""}}, {"codeEnvs": {}}, {}],
+    ids=["null", "empty_string", "no_default_key", "no_code_envs_key"],
+)
+def test_node_without_default_env_gives_the_builtin_env(general_settings: dict[str, Any]) -> None:
+    client = FakeClient()
+    client.general_settings = general_settings
+    frames = cei.get_all_code_env_frames(client, "design-test")
+    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", "BUILTIN")]
+
+
+def test_unreadable_node_default_env_is_an_error_row() -> None:
+    client = FakeClient()
+    client.general_settings_error = PermissionError("403 Forbidden: admin rights required")
+    frames = cei.get_all_code_env_frames(client, "design-test")
+
+    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", None)]
+    errors = node_level_errors(frames)
+    assert len(errors) == 1
+    assert re.search(r"node default env.*admin.*PermissionError: 403", errors.iloc[0]["error"])
+    assert "legacy_py39" in set(frames.configs["env_name"])  # the rest of the node is still read
+
+
+@pytest.mark.parametrize(
+    "general_settings",
+    [{"codeEnvs": "PYTHON"}, {"codeEnvs": {"defaultPythonEnv": {"envName": STD_ENV}}}],
+    ids=["code_envs_is_a_string", "default_is_an_object"],
+)
+def test_unexpected_general_settings_are_an_error_row(general_settings: dict[str, Any]) -> None:
+    client = FakeClient()
+    client.general_settings = general_settings
+    frames = cei.get_all_code_env_frames(client, "design-test")
+    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", None)]
+    assert len(node_level_errors(frames)) == 1
+
+
+def test_single_code_env_does_not_read_the_node_default_env() -> None:
+    client = FakeClient()
+    client.general_settings_error = AssertionError("get_code_env_frames read the general settings")
+    frames = cei.get_code_env_frames(client, "legacy_py39")
+    assert frames.nodes.empty
+    assert list(frames.nodes.columns) == ["node", "default_python_env"]
+
+
 # --- merging nodes and empty results --------------------------------------
 
 
@@ -523,6 +583,12 @@ def test_concat_two_nodes_and_a_failed_node() -> None:
     prod_error = merged.errors[merged.errors["node"] == "prod"].iloc[0]
     assert prod_error["env_name"] is None
     assert prod_error["error"] == "ConnectionError: node unreachable"
+    # The failed node keeps its nodes row, its default env unknown
+    assert records(merged.nodes, ["node", "default_python_env"]) == [
+        ("design", STD_ENV),
+        ("automation", STD_ENV),
+        ("prod", None),
+    ]
     for table_name, frame in merged.as_dict().items():
         assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
 
@@ -530,9 +596,13 @@ def test_concat_two_nodes_and_a_failed_node() -> None:
 def test_empty_result_keeps_every_schema() -> None:
     empty = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^nothing$")
     for table_name, frame in empty.as_dict().items():
+        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+        if table_name != "nodes":
+            assert frame.empty
+    assert len(empty.nodes) == 1  # no code env matched, but the node itself was read
+    for table_name, frame in cei.CodeEnvFrames.concat([]).as_dict().items():
         assert frame.empty
         assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
-    assert list(cei.CodeEnvFrames.concat([]).packages.columns) == cei.PACKAGE_COLUMNS
 
 
 # --- views -----------------------------------------------------------------
@@ -588,7 +658,7 @@ def test_views_on_empty_packages() -> None:
 
 # --- outputs ---------------------------------------------------------------
 
-ALL_TABLES = ["configs", "errors", "matrix", "packages", "permissions", "requested_issues", "version_spread"]
+ALL_TABLES = ["configs", "errors", "matrix", "nodes", "packages", "permissions", "requested_issues", "version_spread"]
 
 
 def test_write_csv_files_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
@@ -608,6 +678,7 @@ def test_write_csv_files_to_managed_folder_with_sub_path(frames: cei.CodeEnvFram
     assert sorted(written) == [
         "/2026-12-03/codeenv_configs.csv",
         "/2026-12-03/codeenv_errors.csv",
+        "/2026-12-03/codeenv_nodes.csv",
         "/2026-12-03/codeenv_packages.csv",
         "/2026-12-03/codeenv_permissions.csv",
     ]
@@ -637,6 +708,7 @@ def test_empty_datasets_are_still_written(tmp_path: Path, include_bom: bool, hea
     assert sorted(Path(path).name for path in written) == [
         "codeenv_configs.csv",
         "codeenv_errors.csv",
+        "codeenv_nodes.csv",
         "codeenv_packages.csv",
         "codeenv_permissions.csv",
     ]

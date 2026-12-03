@@ -18,7 +18,7 @@ from fakes import FakeClient, FakeDSS
 
 RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory.py"
 NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
-OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "codeenv_errors"}
+OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "codeenv_nodes", "codeenv_errors"}
 DESIGN_NODE = {"label": "design-test", "url": None, "secret": None}
 AUTOMATION_NODE = {"label": "automation-test", "url": "https://automation-test.example:11200", "secret": "DSS_KEY_AUTO"}
 
@@ -81,6 +81,13 @@ def test_recipe_reads_every_node(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(prod_errors) == 1
     assert prod_errors.iloc[0]["env_name"] is None
     assert prod_errors.iloc[0]["error"].startswith("NodeReadError: Node 'automation-prod'")
+    # One nodes row per listed node, the unreachable one included
+    nodes = dss.datasets["codeenv_nodes"]
+    assert [tuple(row) for row in nodes[["node", "default_python_env"]].itertuples(index=False)] == [
+        ("design-test", "cdp-std-py310-2026q4"),
+        ("automation-test", "cdp-std-py310-2026q4"),
+        ("automation-prod", None),
+    ]
 
 
 def test_local_node_alone_reads_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:

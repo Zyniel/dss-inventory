@@ -3,7 +3,7 @@
 Status: ready-for-human
 Blocked by: 01
 
-Follow README.md, "Use it in DSS": copy the module into the project library, create the recipe with its four
+Follow README.md, "Use it in DSS": copy the module into the project library, create the recipe with its five
 dataset outputs, set the project variable `codeenv_inventory_nodes`, store each remote node's API key as a user
 secret, run the recipe. The recipe has not run in DSS since the node list moved to a project variable.
 

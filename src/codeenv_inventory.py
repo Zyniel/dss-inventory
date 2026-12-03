@@ -1,7 +1,7 @@
 """Code env inventory for DSS: configuration, requested packages, installed packages, permissions.
 
 Everything comes out as pandas DataFrames, for one code env or for all code envs of a node.
-Read-only: one GET per code env, no usage lookup.
+Read-only: one GET per code env, plus the general settings once per node for all code envs; no usage lookup.
 
     import dataiku
     import codeenv_inventory as cei
@@ -14,12 +14,12 @@ Read-only: one GET per code env, no usage lookup.
 
     # All code envs of the node
     frames = cei.get_all_code_env_frames(client, node_label="design-prod")
-    frames.packages, frames.configs, frames.permissions, frames.errors
+    frames.packages, frames.configs, frames.permissions, frames.nodes, frames.errors
 
 To read another node, pass dataikuapi.DSSClient(url, api_key) instead of dataiku.api_client(),
 and merge several nodes with CodeEnvFrames.concat([...]).
 
-The four DataFrames (columns fixed by DATASET_COLUMNS, kept even when empty):
+The five DataFrames (columns fixed by DATASET_COLUMNS, kept even when empty):
 
     packages     one row per code env x package: requested_spec next to installed_version, and a status
                  env_name  | package  | requested_spec  | installed_version | status
@@ -31,16 +31,19 @@ The four DataFrames (columns fixed by DATASET_COLUMNS, kept even when empty):
                  Jupyter, owner, containers, one-line permissions summary
     permissions  one row per code env x grantee (owner, everyone, group, user) with can_use / can_update /
                  can_manage_users
+    nodes        one row per node (all code envs only): default_python_env, the code env its projects get
+                 when they choose none, BUILTIN for DSS's built-in env, empty when it could not be read
     errors       code envs, or whole nodes, that could not be read
 
-All four share the identity columns node, env_lang, env_name (+ version_id where it applies).
+packages, configs, permissions and errors share the identity columns node, env_lang, env_name
+(+ version_id where it applies); nodes has node only.
 
 Optional views built from frames.packages: find_package(), package_matrix(), version_spread(),
 requested_issues(). Outputs: write_dss_datasets(), write_csv_files(), write_excel(), the last two
 to a local directory or a dataiku.Folder. CSV files are UTF-8 without a BOM unless include_bom=True.
 
 Tested against dataiku-api-client 13.2.4 and pandas 2.2. The caller needs "Manage all code envs"
-(or admin) to read every env.
+(or admin) to read every env, and admin to read the node default env (otherwise a row in errors).
 """
 
 from __future__ import annotations
@@ -122,6 +125,9 @@ GRANTEE_EVERYONE = "everyone"  # "Usable by all" is on: every user can use the e
 GRANTEE_GROUP = "group"  # explicit permission given to a group
 GRANTEE_USER = "user"  # explicit permission given to a single user
 
+# default_python_env of a node that sets no default: its projects get DSS's built-in env, which is not a code env
+BUILTIN_ENV = "BUILTIN"
+
 # Columns of each DataFrame, in output order. Row builders produce exactly these keys
 # (configs adds raw_desc_json at the end when include_raw_desc=True).
 PACKAGE_COLUMNS = [
@@ -177,11 +183,13 @@ PERMISSION_COLUMNS = [
     "can_update",
     "can_manage_users",
 ]
+NODE_COLUMNS = ["node", "default_python_env"]
 ERROR_COLUMNS = ["node", "env_lang", "env_name", "error"]
 DATASET_COLUMNS = {
     "packages": PACKAGE_COLUMNS,
     "configs": CONFIG_COLUMNS,
     "permissions": PERMISSION_COLUMNS,
+    "nodes": NODE_COLUMNS,
     "errors": ERROR_COLUMNS,
 }
 
@@ -204,7 +212,7 @@ class CodeEnvReadError(CodeEnvInventoryError):
 
 
 class UnknownTableError(CodeEnvInventoryError, ValueError):
-    """A table name that is not one of the four datasets (packages, configs, permissions, errors)."""
+    """A table name that is not one of the datasets (packages, configs, permissions, nodes, errors)."""
 
 
 class DestinationError(CodeEnvInventoryError, TypeError):
@@ -844,6 +852,27 @@ def error_row(node_label: str, env_lang: str | None, env_name: str | None, error
     return {"node": node_label, "env_lang": env_lang, "env_name": env_name, "error": message[:500]}
 
 
+def node_row(node_label: str, default_python_env: str | None) -> Row:
+    """One row of the nodes DataFrame; default_python_env is None when it could not be read."""
+    return {"node": node_label, "default_python_env": default_python_env}
+
+
+def read_default_python_env(client: Any) -> str:
+    """The node default env for Python: a code env name, or BUILTIN_ENV when the node sets none.
+
+    Reads the node's general settings, which needs an API key with admin rights. Raises whatever the DSS client
+    raises, and TypeError on an unexpected value: the caller decides the failure scope.
+    """
+    general_settings = client.get_general_settings().get_raw()
+    code_env_settings = general_settings.get("codeEnvs") or {}
+    env_name = code_env_settings.get("defaultPythonEnv")
+    if not env_name:
+        return BUILTIN_ENV
+    if not isinstance(env_name, str):
+        raise TypeError(f"codeEnvs.defaultPythonEnv should be a code env name, got {env_name!r}")
+    return env_name
+
+
 @dataclass
 class InventoryRows:
     """Row lists accumulated while reading code envs, turned into DataFrames at the end."""
@@ -851,6 +880,7 @@ class InventoryRows:
     packages: list[Row] = field(default_factory=list)
     configs: list[Row] = field(default_factory=list)
     permissions: list[Row] = field(default_factory=list)
+    nodes: list[Row] = field(default_factory=list)
     errors: list[Row] = field(default_factory=list)
 
     def add_code_env(self, node_label: str, summary: Payload, raw_env: Payload, include_raw_desc: bool) -> None:
@@ -869,6 +899,7 @@ class InventoryRows:
         self.packages.extend(other.packages)
         self.configs.extend(other.configs)
         self.permissions.extend(other.permissions)
+        self.nodes.extend(other.nodes)
         self.errors.extend(other.errors)
 
 
@@ -898,11 +929,12 @@ def rows_to_frame(table_name: str, rows: list[Row]) -> pd.DataFrame:
 
 @dataclass
 class CodeEnvFrames:
-    """The four inventory DataFrames. Columns are fixed by DATASET_COLUMNS, also when empty."""
+    """The five inventory DataFrames. Columns are fixed by DATASET_COLUMNS, also when empty."""
 
     packages: pd.DataFrame = field(default_factory=lambda: rows_to_frame("packages", []))
     configs: pd.DataFrame = field(default_factory=lambda: rows_to_frame("configs", []))
     permissions: pd.DataFrame = field(default_factory=lambda: rows_to_frame("permissions", []))
+    nodes: pd.DataFrame = field(default_factory=lambda: rows_to_frame("nodes", []))
     errors: pd.DataFrame = field(default_factory=lambda: rows_to_frame("errors", []))
 
     @classmethod
@@ -912,6 +944,7 @@ class CodeEnvFrames:
             packages=rows_to_frame("packages", rows.packages),
             configs=rows_to_frame("configs", rows.configs),
             permissions=rows_to_frame("permissions", rows.permissions),
+            nodes=rows_to_frame("nodes", rows.nodes),
             errors=rows_to_frame("errors", rows.errors),
         )
 
@@ -935,13 +968,16 @@ class CodeEnvFrames:
         return cls(**merged)
 
     def as_dict(self) -> dict[str, pd.DataFrame]:
-        """DataFrames by dataset name: packages, configs, permissions, errors."""
+        """DataFrames by dataset name: packages, configs, permissions, nodes, errors."""
         return {table_name: getattr(self, table_name) for table_name in DATASET_COLUMNS}
 
 
 def error_frames(node_label: str, error: BaseException | str) -> CodeEnvFrames:
-    """Result holding a single node-level error, to keep a failing node visible in the merge."""
-    rows = InventoryRows(errors=[error_row(node_label, None, None, error)])
+    """Result of a node that could not be read: its nodes row (default env unknown) and one node-level error.
+
+    Keeps a failing node visible in the merge.
+    """
+    rows = InventoryRows(nodes=[node_row(node_label, None)], errors=[error_row(node_label, None, None, error)])
     return CodeEnvFrames.from_rows(rows)
 
 
@@ -956,6 +992,23 @@ def read_env_rows(client: Any, node_label: str, summary: Payload, include_raw_de
     return rows
 
 
+def read_node_rows(client: Any, node_label: str) -> InventoryRows:
+    """The node's own rows: its nodes row, plus one node-level error row when its default env cannot be read.
+
+    An unreadable node default env (no admin rights, unexpected settings) leaves default_python_env empty.
+    """
+    rows = InventoryRows()
+    try:
+        default_python_env = read_default_python_env(client)
+    except Exception as error:  # noqa: BLE001 - an unreadable node default env is an error row (ADR 0001)
+        message = "Cannot read the node default env (general settings, admin rights needed): " + describe_error(error)
+        rows.nodes.append(node_row(node_label, None))
+        rows.errors.append(error_row(node_label, None, None, message))
+        return rows
+    rows.nodes.append(node_row(node_label, default_python_env))
+    return rows
+
+
 def get_code_env_frames(
     client: Any,
     env_name: str,
@@ -963,7 +1016,7 @@ def get_code_env_frames(
     node_label: str = DEFAULT_NODE_LABEL,
     include_raw_desc: bool = False,
 ) -> CodeEnvFrames:
-    """DataFrames for one code env.
+    """DataFrames for one code env. The nodes DataFrame stays empty: the node default env needs admin rights.
 
     Raises:
         CodeEnvReadError: The env cannot be read (unknown env, missing rights) or its definition cannot be parsed.
@@ -1016,16 +1069,17 @@ def get_all_code_env_frames(
     name_pattern: str | None = None,
     include_raw_desc: bool = False,
 ) -> CodeEnvFrames:
-    """DataFrames for every code env of a node (filtered by language and name regex).
+    """DataFrames for every code env of a node (filtered by language and name regex), and the node's own row.
 
-    A code env that cannot be read or parsed goes to the errors DataFrame and does not stop the run.
-    Progress is logged at INFO level on this module's logger.
+    A code env that cannot be read or parsed goes to the errors DataFrame and does not stop the run; so does a
+    node default env that cannot be read. Progress is logged at INFO level on this module's logger.
 
     Raises:
         NodeReadError: The node's code env list cannot be read (node down, wrong API key, missing rights).
     """
     rows = InventoryRows()
     summaries = list_code_env_summaries(client, languages, name_pattern, node_label)
+    rows.add_rows(read_node_rows(client, node_label))
 
     for index, summary in enumerate(summaries, start=1):
         env_lang = summary.get("envLang")
@@ -1159,7 +1213,7 @@ def requested_issues(packages: pd.DataFrame) -> pd.DataFrame:
 
 
 def report_frames(frames: CodeEnvFrames, include_views: bool = True) -> dict[str, pd.DataFrame]:
-    """The four datasets (always, even empty), then the views that are not empty."""
+    """The five datasets (always, even empty), then the views that are not empty."""
     tables = frames.as_dict()
     if include_views:
         views = {
@@ -1176,7 +1230,7 @@ def report_frames(frames: CodeEnvFrames, include_views: bool = True) -> dict[str
 def write_dss_datasets(frames: CodeEnvFrames, dataset_names: dict[str, str]) -> None:
     """Inside DSS: write DataFrames to datasets, e.g. {"packages": "codeenv_packages", "errors": "codeenv_errors"}.
 
-    Keys must be packages, configs, permissions or errors: their schema is fixed, even when empty.
+    Keys must be packages, configs, permissions, nodes or errors: their schema is fixed, even when empty.
     Build pivots in DSS (Pivot recipe on packages) rather than writing the matrix view,
     whose columns change from one run to the next.
     """

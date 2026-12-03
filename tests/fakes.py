@@ -52,11 +52,15 @@ class FakeCodeEnv:
 
 
 class FakeClient:
-    """Mimics list_code_envs() and get_code_env(lang, name).get_settings().get_raw()."""
+    """Mimics list_code_envs(), get_code_env(lang, name).get_settings().get_raw() and get_general_settings()."""
 
     def __init__(self) -> None:
         # Set to an exception to make list_code_envs() fail, as when the node is down or the key is wrong.
         self.list_error: Exception | None = None
+        # The node's general settings. Set general_settings_error to make get_general_settings() fail, as it does
+        # for an API key without admin rights.
+        self.general_settings: dict[str, Any] = {"codeEnvs": {"defaultPythonEnv": "cdp-std-py310-2026q4"}}
+        self.general_settings_error: Exception | None = None
         self.envs: dict[tuple[str, str], dict[str, Any] | None] = {
             ("PYTHON", "cdp-std-py310-2026q4"): {
                 "deploymentMode": "DESIGN_MANAGED",
@@ -141,6 +145,12 @@ class FakeClient:
 
     def get_code_env(self, lang: str, name: str) -> FakeCodeEnv:
         return FakeCodeEnv(self.envs[(lang, name)])
+
+    def get_general_settings(self) -> FakeSettings:
+        # dataikuapi reads the settings when it creates the handle, so a missing right fails on this call
+        if self.general_settings_error is not None:
+            raise self.general_settings_error
+        return FakeSettings(self.general_settings)
 
 
 class FakeFolder:

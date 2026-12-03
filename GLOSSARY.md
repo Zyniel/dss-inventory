@@ -27,3 +27,13 @@ _Avoid_: Current node, home node
 **Remote node**:
 A node other than the local node, reached through its URL with an API key.
 _Avoid_: External node, other node
+
+**Node default env**:
+The code env a node gives to projects that do not choose one; the built-in env when none is set.
+A project's own choice comes first, so this is the fallback, not necessarily the env a recipe runs in.
+_Avoid_: Instance default, default env (it reads as a project's choice)
+
+**Built-in env**:
+The Python environment DSS ships with. It is not a code env, so it has no packages, configuration or permissions
+in the inventory.
+_Avoid_: Builtin code env, DSS env

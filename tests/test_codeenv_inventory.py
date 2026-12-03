@@ -90,9 +90,9 @@ BEFORE_PY311 = "tomli==2.0.1 ; python_version < '3.11'"
 @pytest.mark.parametrize(
     ("package", "spec", "installed", "interpreter", "status"),
     [
-        ("pywin32", WINDOWS_ONLY, "pandas==2.2.3", "PYTHON310", "NOT_APPLICABLE"),  # DSS nodes run Linux
+        ("pywin32", WINDOWS_ONLY, "pandas==2.2.3", "PYTHON310", cei.STATUS_NOT_APPLICABLE),  # DSS nodes run Linux
         ("tomli", BEFORE_PY311, "tomli==2.0.1", "PYTHON310", cei.STATUS_OK),
-        ("tomli", BEFORE_PY311, "pandas==2.2.3", "PYTHON311", "NOT_APPLICABLE"),
+        ("tomli", BEFORE_PY311, "pandas==2.2.3", "PYTHON311", cei.STATUS_NOT_APPLICABLE),
         ("tomli", BEFORE_PY311, "pandas==2.2.3", "CUSTOM", cei.STATUS_UNCHECKED),  # env Python unknown
     ],
 )

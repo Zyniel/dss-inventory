@@ -49,9 +49,13 @@ uv run --isolated --no-project --python 3.9 --with "pandas==1.3.5" --with "numpy
   naming node, language and env, chained to the DSS error.
 - `get_all_code_env_frames(client, node_label="local", languages=("PYTHON",), name_pattern=None, include_raw_desc=False)`:
   all code envs. An env that cannot be read or parsed becomes a row in `errors`; the run continues
-  (ADR 0001). Progress goes to the module logger.
-- Exceptions: every error the module raises derives from `CodeEnvInventoryError`; a subclass that replaces
-  a built-in also inherits it (`ValueError`, `TypeError`), so existing `except` clauses keep working.
+  (ADR 0001). **Raises** `NodeReadError` when the env list itself cannot be read. Progress goes to the
+  module logger.
+- `read_node_list(project.get_variables())`: the recipe's nodes, from the project variable
+  `codeenv_inventory_nodes`, as `NodeSpec(label, url, secret)`. **Raises** `NodeListError`.
+- Exceptions: every error the module raises derives from `CodeEnvInventoryError`: `CodeEnvReadError`,
+  `NodeReadError`, `NodeListError` (also a `ValueError`), `UnknownTableError` (`ValueError`),
+  `DestinationError` (`TypeError`).
 - `CodeEnvFrames`: dataclass with `packages`, `configs`, `permissions`, `errors` DataFrames;
   `CodeEnvFrames.concat([...])` merges nodes; `error_frames(node_label, error)` records a failed node.
 - Views on `frames.packages`: `find_package`, `package_matrix`, `version_spread`, `requested_issues`.
@@ -98,6 +102,10 @@ Verified (docs, community, API client source):
   `desc.corePackagesSet`, `desc.installJupyterSupport`, `desc.owner`, top-level `permissions`
   (`group`, `use`, `update`, `manageUsers`) and `usableByAll`.
 - Instance default env: general settings `codeEnvs.defaultPythonEnv`.
+- `dataikuapi` 13.2.4 raises `DataikuException` on HTTP errors (403, unknown env) but plain `requests`
+  exceptions when a node cannot be reached; the module wraps both (`NodeReadError`, `CodeEnvReadError`).
+- `project.get_variables()` returns `{"standard": {...}, "local": {...}}` with JSON types kept (a list stays
+  a list). How `dataiku.get_custom_variables()` returns a list variable is not documented for DSS 13.
 
 **Assumed, not yet checked on a live node** (first thing to validate with `scripts/dump_code_env_raw.py`):
 - Automation nodes: package lists under `versions[]` (versioned), `currentVersion` (single) or
@@ -117,10 +125,11 @@ reviewing Python here. This section wins where the two differ. Lint and type set
 - Logging: the module logs through `logging.getLogger(__name__)`. Entry points (recipe, scripts) configure
   it with `logging.basicConfig(level=logging.INFO)` and print only their results (paths, counts).
 - Errors: module exceptions derive from `CodeEnvInventoryError` and name the node, env or argument
-  involved. Scripts catch `DataikuException` at the boundary and re-raise it with the node URL or label.
+  involved; the module is the boundary that wraps DSS errors, chained with `raise ... from error`.
+  Scripts catch `NodeReadError` / `CodeEnvReadError`, print the message with the node URL, and exit 1.
 - Failure scope (ADR 0001): an env that cannot be read or parsed, or a node that cannot be reached,
-  becomes an error row; setup errors and bugs fail the job. Each broad `except Exception` says why
-  with `# noqa: BLE001 - <reason>`.
+  becomes an error row; setup errors and bugs fail the job. A broad `except Exception` that does not
+  re-raise says why with `# noqa: BLE001 - <reason>`.
 - Data: row builders return plain dicts and DataFrames are built once at the end; parse results are
   `TypedDict`s.
 - Types: untyped third-party packages get a targeted mypy override in `pyproject.toml`.
@@ -145,22 +154,22 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when
 
 - Done: one-env and all-envs DataFrames, statuses, permissions, Automation versions, views,
   DSS dataset / CSV / Excel output to a local folder or managed folder, multi-node recipe.
-- 61 tests pass on Python 3.9 and 3.10, with pandas 2.2 and pandas 1.3.5. ruff and `mypy --strict` clean.
+- Code review of 2026-12-03 addressed: failure scope per ADR 0001, exception hierarchy, logging, node
+  list in a project variable, conda / wheel URL / marker / inline comment / no-packaging edge cases,
+  typed parse results. Open points are issues under `.scratch/inventory-follow-ups/issues/`.
+- 92 tests pass on Python 3.9 and 3.10, with pandas 2.2 and pandas 1.3.5. ruff and `mypy --strict` clean.
 - Exercised against the real `dataikuapi` 13.2.4 client with a faked HTTP layer and real pip freeze outputs.
-- **Not yet run against a live DSS node.**
-- Standards aligned on 2026-12-03 (Code standards, ADR 0001, stricter ruff and mypy). The code does not
-  follow them yet: `print` and `verbose` instead of the logger, built-in exceptions, the recipe's
-  catch-all per node, hardcoded `NODES`, untyped parse results.
+- **Not yet run against a live DSS node.** The recipe has not run in DSS since the node list moved to a
+  project variable.
 
 ## Next steps
 
-1. Bring the code in line with Code standards and fix the code review findings, test first.
-2. Run `scripts/run_against_node.py` on the dev Design node; compare a few envs with the DSS UI
+1. Run `scripts/run_against_node.py` on the dev Design node; compare a few envs with the DSS UI
    (Requested packages / Actually installed packages tabs).
-3. Dump raw definitions from an Automation node (versioned and single-version envs, a plugin env)
+2. Dump raw definitions from an Automation node (versioned and single-version envs, a plugin env)
    with `scripts/dump_code_env_raw.py`, check the assumed shapes, and turn anonymised samples into
    fixtures under `tests/fixtures/` with tests that load them.
-4. Deploy the recipe on the dev Design node, then add the other nodes to `codeenv_inventory_nodes`
-   (keys as user secrets).
-5. Build DSS views on `codeenv_packages`: Pivot recipe (package x env_name -> installed_version),
-   and a filter on `status != OK` for requested packages.
+3. Deploy the recipe on the dev Design node with the `codeenv_inventory_nodes` project variable, then
+   add the other nodes to it (keys as user secrets).
+4. Build DSS views on `codeenv_packages`: Pivot recipe (package x env_name -> installed_version),
+   and a filter like `requested_issues()` (requested, status not OK nor NOT_APPLICABLE).

@@ -15,6 +15,7 @@ Output goes to ./output/<node-label>/ (git-ignored).
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 from pathlib import Path
@@ -31,8 +32,10 @@ def main() -> int:
     """Build the inventory of one node (or one env with --env) and write the Excel and CSV files.
 
     Returns:
-        The process exit code: 0 on success, 2 when DKU_DSS_URL or DKU_API_KEY is missing.
+        The process exit code: 0 on success, 1 when the node or the env cannot be read,
+        2 when DKU_DSS_URL or DKU_API_KEY is missing.
     """
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--node-label", required=True, help="short node name, used in rows and in the output folder")
     parser.add_argument("--env", default=None, help="one code env name; all code envs when omitted")
@@ -49,21 +52,26 @@ def main() -> int:
         return 2
 
     client = dataikuapi.DSSClient(dss_url, api_key)
-    if arguments.env:
-        frames = cei.get_code_env_frames(
-            client,
-            arguments.env,
-            env_lang=arguments.lang,
-            node_label=arguments.node_label,
-            include_raw_desc=arguments.raw_desc,
-        )
-    else:
-        frames = cei.get_all_code_env_frames(
-            client,
-            node_label=arguments.node_label,
-            name_pattern=arguments.name_pattern,
-            include_raw_desc=arguments.raw_desc,
-        )
+    # The module wraps DSS errors with the node and env named (NodeReadError, CodeEnvReadError)
+    try:
+        if arguments.env:
+            frames = cei.get_code_env_frames(
+                client,
+                arguments.env,
+                env_lang=arguments.lang,
+                node_label=arguments.node_label,
+                include_raw_desc=arguments.raw_desc,
+            )
+        else:
+            frames = cei.get_all_code_env_frames(
+                client,
+                node_label=arguments.node_label,
+                name_pattern=arguments.name_pattern,
+                include_raw_desc=arguments.raw_desc,
+            )
+    except (cei.NodeReadError, cei.CodeEnvReadError) as error:
+        print(f"{error} ({dss_url})", file=sys.stderr)
+        return 1
 
     output_dir = Path(arguments.out_dir) / arguments.node_label
     print(cei.write_excel(frames, output_dir, file_name=f"codeenv_{arguments.node_label}.xlsx"))

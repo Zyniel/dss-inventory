@@ -24,6 +24,11 @@ from typing import Any
 
 import dataikuapi
 
+# The project is not installed as a package: make src/ importable when run as a script
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import codeenv_inventory as cei
+
 
 def dump_one(client: Any, env_lang: str, env_name: str, output_dir: Path) -> Path:
     """Write one raw definition and return the file path."""
@@ -37,7 +42,8 @@ def main() -> int:
     """Dump one code env (--env) or every env of a language (--all) as JSON files.
 
     Returns:
-        The process exit code: 0 on success, 2 when the environment or the arguments are incomplete.
+        The process exit code: 0 on success, 1 when the node's env list cannot be read,
+        2 when the environment or the arguments are incomplete.
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--node-label", required=True, help="short node name, used in the output folder")
@@ -64,10 +70,14 @@ def main() -> int:
     if arguments.env:
         env_names = [arguments.env]
     else:
+        try:
+            summaries = cei.list_code_env_summaries(client, [arguments.lang], node_label=arguments.node_label)
+        except cei.NodeReadError as error:
+            print(f"{error} ({dss_url})", file=sys.stderr)
+            return 1
         env_names = []
-        for summary in client.list_code_envs():
-            if summary.get("envLang") == arguments.lang:
-                env_names.append(summary.get("envName"))
+        for summary in summaries:
+            env_names.append(summary.get("envName"))
         if arguments.limit:
             env_names = env_names[: arguments.limit]
 

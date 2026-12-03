@@ -11,9 +11,21 @@ Read-only, one API call per code env, no usage lookup.
 2. Create a Python recipe with no input and 4 dataset outputs
    (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `codeenv_errors`)
    and paste `dss/recipe_codeenv_inventory.py` into it.
-3. Run it as an admin, or a user with *Manage all code envs*.
-4. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
+3. List the nodes to read in the project variable `codeenv_inventory_nodes`
+   (`url` null for the node running the recipe):
+   ```json
+   {"codeenv_inventory_nodes": [
+     {"label": "design-dev", "url": null, "secret": null},
+     {"label": "automation-dev", "url": "https://automation-dev:11200", "secret": "DSS_KEY_AUTOMATION_DEV"}
+   ]}
+   ```
+   Store each remote node's API key as a user secret under the name given in `secret`.
+4. Run it as an admin, or a user with *Manage all code envs* on every listed node.
+5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
    Excel workbook and CSV files.
+
+A node or code env that cannot be read becomes a row in `codeenv_errors` and the run goes on;
+a missing node list or user secret fails the job ([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)).
 
 In a notebook:
 
@@ -40,7 +52,8 @@ cei.package_matrix(frames.packages, ["pandas", "numpy"])
 
 Columns are fixed by `DATASET_COLUMNS` in the module, and kept even when a DataFrame is empty.
 
-Statuses in `packages`: `OK`, `OUT_OF_SPEC`, `UNCHECKED`, `NOT_INSTALLED`, `NO_INSTALLED_LIST`, `NOT_REQUESTED`.
+Statuses in `packages`: `OK`, `OUT_OF_SPEC`, `UNCHECKED`, `NOT_INSTALLED`, `NO_INSTALLED_LIST`, `NOT_REQUESTED`,
+`NOT_APPLICABLE` (requested under an environment marker that is false for the env's Python on Linux).
 
 ## Develop
 

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated
+dist/
+output/
+
+# Secrets: API keys stay in environment variables, never in the repo
+.env
+*.key
+
+# IDE
+.idea/

@@ -1,0 +1,419 @@
+"""Unit tests for codeenv_inventory, with a fake DSS client (no DSS needed).
+
+Run with `uv run pytest`. Fakes live in tests/fakes.py, the `frames` fixture in tests/conftest.py.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+import codeenv_inventory as cei
+from fakes import FakeClient, FakeFolder
+
+
+def one_row(frame: pd.DataFrame, env_name: str, package: str, version_id: str = "") -> dict[str, Any]:
+    """The single packages row for env/package/version, as a dict."""
+    selected = frame[
+        (frame["env_name"] == env_name) & (frame["package"] == package) & (frame["version_id"] == version_id)
+    ]
+    assert len(selected) == 1, f"{len(selected)} rows for {env_name}/{package}@{version_id}"
+    return dict(selected.iloc[0])
+
+
+def records(frame: pd.DataFrame, columns: list[str]) -> list[tuple[Any, ...]]:
+    """Selected columns as a list of tuples, in row order."""
+    return [tuple(record) for record in frame[columns].itertuples(index=False)]
+
+
+def read_csv_bytes(data: bytes) -> pd.DataFrame:
+    return pd.read_csv(io.BytesIO(data), sep=";", encoding="utf-8-sig")
+
+
+# --- parsing ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "package", "kind", "pinned"),
+    [
+        ("pandas==2.2.3", "pandas", "requirement", "2.2.3"),
+        ("XlsxWriter==3.3.4", "xlsxwriter", "requirement", "3.3.4"),
+        ("scikit-learn>=1.0,<1.4", "scikit-learn", "requirement", None),
+        ("numpy==1.26.*", "numpy", "requirement", None),
+        ("requests[socks]==2.32.3 ; python_version >= '3.9'", "requests", "requirement", "2.32.3"),
+        ("mylib @ git+https://gitlab.example/mylib.git", "mylib", "url", None),
+        ("-e git+https://gitlab.example/mylib.git#egg=mylib", "mylib", "editable", None),
+        ("--extra-index-url https://nexus.example/simple", None, "option", None),
+        ("https://files.example/pkg-1.0-py3-none-any.whl", None, "url", None),
+    ],
+)
+def test_parse_requested_line(line: str, package: str | None, kind: str, pinned: str | None) -> None:
+    parsed = cei.parse_requested_line(line)
+    assert parsed["package_normalized"] == package
+    assert parsed["kind"] == kind
+    assert parsed["pinned_version"] == pinned
+
+
+@pytest.mark.parametrize(
+    ("line", "package", "version", "source"),
+    [
+        ("pandas==2.2.3", "pandas", "2.2.3", "pypi"),
+        ("python-dateutil==2.9.0.post0", "python-dateutil", "2.9.0.post0", "pypi"),
+        ("dataiku-internal @ file:///opt/dss/python", "dataiku-internal", None, "local"),
+        ("-e git+https://gitlab.example/x.git@abc#egg=my_lib", "my-lib", None, "editable"),
+        ('"dplyr" "1.1.4"', "dplyr", "1.1.4", "other"),
+    ],
+)
+def test_parse_installed_line(line: str, package: str, version: str | None, source: str) -> None:
+    parsed = cei.parse_installed_line(line)
+    assert parsed["package_normalized"] == package
+    assert parsed["version"] == version
+    assert parsed["source"] == source
+
+
+def test_clean_lines_drops_comments_and_blanks() -> None:
+    text = "# header\n\npandas==2.2.3  # core\n-e git+https://x.git#egg=lib\n"
+    assert cei.clean_lines(text) == ["pandas==2.2.3", "-e git+https://x.git#egg=lib"]
+
+
+def test_conda_to_pip_line() -> None:
+    assert cei.conda_to_pip_line("numpy=1.26.4") == "numpy==1.26.4"
+    assert cei.conda_to_pip_line("numpy>=1.2") == "numpy>=1.2"
+
+
+def test_version_sort_key_handles_missing_values() -> None:
+    versions = ["1.10.0", None, "1.9.2", float("nan"), "2.0.0rc1"]
+    ordered = sorted(versions, key=cei.version_sort_key)
+    assert ordered[2:] == ["1.9.2", "1.10.0", "2.0.0rc1"]
+
+
+# --- single code env -------------------------------------------------------
+
+
+def test_single_code_env_frames() -> None:
+    frames = cei.get_code_env_frames(FakeClient(), "cdp-std-py310-2026q4", node_label="design-test")
+    assert set(frames.packages["env_name"]) == {"cdp-std-py310-2026q4"}
+    assert len(frames.packages) == 6
+    assert len(frames.configs) == 1
+    assert list(frames.permissions["grantee_type"]) == ["owner", "everyone", "group"]
+    assert frames.errors.empty
+    assert frames.configs.iloc[0]["deployment_mode"] == "DESIGN_MANAGED"
+
+
+def test_single_code_env_default_node_label() -> None:
+    frames = cei.get_code_env_frames(FakeClient(), "auto_single")
+    assert set(frames.packages["node"]) == {cei.DEFAULT_NODE_LABEL}
+    assert list(frames.configs["version_id"]) == ["20261127"]
+
+
+def test_single_code_env_raises_on_error() -> None:
+    with pytest.raises(PermissionError):
+        cei.get_code_env_frames(FakeClient(), "forbidden_env")
+
+
+# --- all code envs ---------------------------------------------------------
+
+
+def test_one_config_row_per_env_or_version(frames: cei.CodeEnvFrames) -> None:
+    keys = sorted(records(frames.configs, ["env_name", "version_id"]))
+    assert keys == [
+        ("auto_single", "20261127"),
+        ("auto_versioned", "v1"),
+        ("auto_versioned", "v2"),
+        ("cdp-std-py310-2026q4", ""),
+        ("legacy_py39", ""),
+        ("never_built", ""),
+        ("plugin_geo_managed", ""),
+    ]
+
+
+def test_columns_follow_dataset_definitions(frames: cei.CodeEnvFrames) -> None:
+    for table_name, frame in frames.as_dict().items():
+        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+
+
+def test_raw_desc_is_an_extra_last_column() -> None:
+    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", include_raw_desc=True, verbose=False)
+    assert list(frames.configs.columns) == [*cei.CONFIG_COLUMNS, "raw_desc_json"]
+
+
+def test_r_envs_excluded_by_default(frames: cei.CodeEnvFrames) -> None:
+    assert set(frames.configs["env_lang"]) == {"PYTHON"}
+
+
+def test_r_envs_included_on_request() -> None:
+    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", languages=["PYTHON", "R"], verbose=False)
+    assert one_row(frames.packages, "r_env", "dplyr")["installed_version"] == "1.1.4"
+
+
+def test_name_pattern_filter() -> None:
+    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_", verbose=False)
+    assert set(frames.configs["env_name"]) == {"auto_single", "auto_versioned"}
+
+
+def test_errors_do_not_stop_the_run(frames: cei.CodeEnvFrames) -> None:
+    assert list(frames.errors["env_name"]) == ["forbidden_env"]
+    assert "403" in frames.errors.iloc[0]["error"]
+
+
+def test_config_row_content(frames: cei.CodeEnvFrames) -> None:
+    config = frames.configs.set_index("env_name").loc["cdp-std-py310-2026q4"]
+    assert config["python_interpreter"] == "PYTHON310"
+    assert config["core_packages_set"] == "PANDAS22"
+    assert config["env_owner"] == "svc_cdp_platform"
+    assert bool(config["usable_by_all"])
+    assert config["permissions_summary"] == "cdp_admins:use+update+manage"
+    assert config["container_confs"] == "k8s-small"
+    assert config["requested_count"] == 3
+    assert config["installed_count"] == 6
+
+    legacy = frames.configs.set_index("env_name").loc["legacy_py39"]
+    assert legacy["requested_options"] == "--extra-index-url https://nexus.example/simple"
+    assert legacy["requested_count"] == 6
+    assert not legacy["usable_by_all"]
+
+
+# --- packages DataFrame ----------------------------------------------------
+
+
+def test_packages_join_requested_and_installed(frames: cei.CodeEnvFrames) -> None:
+    xlsxwriter = one_row(frames.packages, "cdp-std-py310-2026q4", "xlsxwriter")
+    assert xlsxwriter["requested_spec"] == "XlsxWriter==3.3.4"
+    assert xlsxwriter["installed_version"] == "3.3.4"
+    assert xlsxwriter["status"] == cei.STATUS_OK
+
+    pandas_row = one_row(frames.packages, "cdp-std-py310-2026q4", "pandas")
+    assert not pandas_row["is_requested"]
+    assert pandas_row["installed_version"] == "2.2.3"
+    assert pandas_row["status"] == cei.STATUS_NOT_REQUESTED
+
+
+def test_one_row_per_env_and_package(frames: cei.CodeEnvFrames) -> None:
+    keys = frames.packages[["node", "env_name", "version_id", "package"]]
+    assert not keys.duplicated().any()
+
+
+@pytest.mark.parametrize(
+    ("package", "status", "installed"),
+    [
+        ("pandas", cei.STATUS_OK, "1.3.5"),
+        ("openpyxl", cei.STATUS_OK, "3.0.10"),
+        ("requests", cei.STATUS_OUT_OF_SPEC, "2.28.0"),
+        ("scikit-learn", cei.STATUS_OK, "1.3.2"),
+        ("mylib", cei.STATUS_UNCHECKED, None),
+        ("missing-lib", cei.STATUS_NOT_INSTALLED, None),
+        ("dataiku-internal", cei.STATUS_NOT_REQUESTED, None),
+    ],
+)
+def test_legacy_statuses(frames: cei.CodeEnvFrames, package: str, status: str, installed: str | None) -> None:
+    row = one_row(frames.packages, "legacy_py39", package)
+    assert row["status"] == status
+    assert row["installed_version"] == installed
+
+
+def test_never_built_env(frames: cei.CodeEnvFrames) -> None:
+    assert one_row(frames.packages, "never_built", "rapidfuzz")["status"] == cei.STATUS_NO_INSTALLED_LIST
+
+
+def test_automation_versions_are_separate(frames: cei.CodeEnvFrames) -> None:
+    v1 = one_row(frames.packages, "auto_versioned", "holidays", "v1")
+    v2 = one_row(frames.packages, "auto_versioned", "holidays", "v2")
+    assert (v1["installed_version"], v1["python_interpreter"]) == ("0.50", "PYTHON39")
+    assert (v2["installed_version"], v2["python_interpreter"]) == ("0.83", "PYTHON310")
+    assert one_row(frames.packages, "auto_single", "tqdm", "20261127")["status"] == cei.STATUS_OK
+    assert one_row(frames.packages, "plugin_geo_managed", "shapely")["status"] == cei.STATUS_OK
+
+
+# --- permissions DataFrame -------------------------------------------------
+
+
+def grants(frames: cei.CodeEnvFrames, env_name: str) -> list[tuple[Any, ...]]:
+    selected = frames.permissions[frames.permissions["env_name"] == env_name]
+    return records(selected, ["grantee_type", "grantee", "can_use", "can_update", "can_manage_users"])
+
+
+def test_permissions_owner_everyone_and_groups(frames: cei.CodeEnvFrames) -> None:
+    assert grants(frames, "cdp-std-py310-2026q4") == [
+        (cei.GRANTEE_OWNER, "svc_cdp_platform", True, True, True),
+        (cei.GRANTEE_EVERYONE, "*", True, False, False),
+        (cei.GRANTEE_GROUP, "cdp_admins", True, True, True),
+    ]
+
+
+def test_permissions_user_grant_and_private_env(frames: cei.CodeEnvFrames) -> None:
+    assert grants(frames, "legacy_py39") == [
+        (cei.GRANTEE_OWNER, "jdupont", True, True, True),
+        (cei.GRANTEE_GROUP, "fleet_risk_team", True, False, False),
+        (cei.GRANTEE_USER, "mmartin", True, True, False),
+    ]
+    legacy = frames.permissions[frames.permissions["env_name"] == "legacy_py39"]
+    assert set(legacy["env_owner"]) == {"jdupont"}
+    assert not legacy["usable_by_all"].any()
+
+
+def test_permissions_one_set_per_automation_env(frames: cei.CodeEnvFrames) -> None:
+    assert grants(frames, "auto_versioned") == [(cei.GRANTEE_OWNER, "admin", True, True, True)]
+
+
+def test_permissions_env_without_grants_has_no_rows(frames: cei.CodeEnvFrames) -> None:
+    assert grants(frames, "plugin_geo_managed") == []
+    assert "forbidden_env" not in set(frames.permissions["env_name"])
+
+
+# --- merging nodes and empty results --------------------------------------
+
+
+def test_concat_two_nodes_and_a_failed_node() -> None:
+    design = cei.get_all_code_env_frames(FakeClient(), "design", verbose=False)
+    automation = cei.get_all_code_env_frames(FakeClient(), "automation", verbose=False)
+    failed = cei.error_frames("prod", ConnectionError("node unreachable"))
+    merged = cei.CodeEnvFrames.concat([design, automation, failed])
+
+    assert set(merged.packages["node"]) == {"design", "automation"}
+    assert len(merged.packages) == 2 * len(design.packages)
+    prod_error = merged.errors[merged.errors["node"] == "prod"].iloc[0]
+    assert prod_error["env_name"] is None
+    assert prod_error["error"] == "node unreachable"
+    for table_name, frame in merged.as_dict().items():
+        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+
+
+def test_empty_result_keeps_every_schema() -> None:
+    empty = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^nothing$", verbose=False)
+    for table_name, frame in empty.as_dict().items():
+        assert frame.empty
+        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+    assert list(cei.CodeEnvFrames.concat([]).packages.columns) == cei.PACKAGE_COLUMNS
+
+
+# --- views -----------------------------------------------------------------
+
+
+def test_find_package(frames: cei.CodeEnvFrames) -> None:
+    found = cei.find_package(frames.packages, "Pandas")
+    assert list(found.columns) == cei.PACKAGE_COLUMNS
+    assert records(found, ["env_name", "installed_version"]) == [
+        ("cdp-std-py310-2026q4", "2.2.3"),
+        ("legacy_py39", "1.3.5"),
+    ]
+
+
+def test_package_matrix(frames: cei.CodeEnvFrames) -> None:
+    matrix = cei.package_matrix(frames.packages, package_names=["holidays"])
+    assert list(matrix["package"]) == ["holidays"]
+    holidays_row = matrix.iloc[0]
+    assert holidays_row["env_count"] == 2
+    assert holidays_row["design-test/auto_versioned@v1"] == "0.50"
+    assert holidays_row["design-test/auto_versioned@v2"] == "0.83"
+    assert holidays_row["design-test/legacy_py39"] == ""
+
+
+def test_package_matrix_shows_source_when_no_version(frames: cei.CodeEnvFrames) -> None:
+    matrix = cei.package_matrix(frames.packages, package_names=["mylib"]).iloc[0]
+    assert matrix["design-test/legacy_py39"] == "<editable>"
+
+
+def test_version_spread(frames: cei.CodeEnvFrames) -> None:
+    spread = cei.version_spread(frames.packages).set_index("package")
+    assert spread.loc["pandas", "versions"] == "2.2.3 (1) | 1.3.5 (1)"
+    assert "python-dateutil" not in spread.index  # same version everywhere
+
+
+def test_requested_issues(frames: cei.CodeEnvFrames) -> None:
+    issues = cei.requested_issues(frames.packages)
+    assert sorted(records(issues, ["env_name", "package", "status"])) == [
+        ("legacy_py39", "missing-lib", cei.STATUS_NOT_INSTALLED),
+        ("legacy_py39", "mylib", cei.STATUS_UNCHECKED),
+        ("legacy_py39", "requests", cei.STATUS_OUT_OF_SPEC),
+        ("never_built", "rapidfuzz", cei.STATUS_NO_INSTALLED_LIST),
+    ]
+
+
+def test_views_on_empty_packages() -> None:
+    empty = cei.CodeEnvFrames().packages
+    assert cei.package_matrix(empty).empty
+    assert cei.version_spread(empty).empty
+    assert cei.requested_issues(empty).empty
+    assert cei.find_package(empty, "pandas").empty
+
+
+# --- outputs ---------------------------------------------------------------
+
+ALL_TABLES = ["configs", "errors", "matrix", "packages", "permissions", "requested_issues", "version_spread"]
+
+
+def test_write_csv_files_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
+    written = cei.write_csv_files(frames, tmp_path, prefix="t")
+    assert sorted(Path(path).name for path in written) == [f"t_{table}.csv" for table in ALL_TABLES]
+
+    packages = read_csv_bytes((tmp_path / "t_packages.csv").read_bytes())
+    assert len(packages) == len(frames.packages)
+    assert list(packages.columns) == cei.PACKAGE_COLUMNS
+
+
+def test_write_csv_files_to_managed_folder_with_sub_path(frames: cei.CodeEnvFrames) -> None:
+    folder = FakeFolder()
+    written = cei.write_csv_files(frames, folder, sub_path="/2026-12-03/", include_views=False)
+    assert sorted(written) == [
+        "/2026-12-03/codeenv_configs.csv",
+        "/2026-12-03/codeenv_errors.csv",
+        "/2026-12-03/codeenv_packages.csv",
+        "/2026-12-03/codeenv_permissions.csv",
+    ]
+    permissions_csv = folder.files["/2026-12-03/codeenv_permissions.csv"]
+    assert permissions_csv.startswith(b"\xef\xbb\xbf")  # BOM for Excel
+    assert len(read_csv_bytes(permissions_csv)) == len(frames.permissions)
+
+
+def test_empty_datasets_are_still_written(tmp_path: Path) -> None:
+    written = cei.write_csv_files(cei.CodeEnvFrames(), tmp_path)
+    assert sorted(Path(path).name for path in written) == [
+        "codeenv_configs.csv",
+        "codeenv_errors.csv",
+        "codeenv_packages.csv",
+        "codeenv_permissions.csv",
+    ]
+    header = (tmp_path / "codeenv_errors.csv").read_text(encoding="utf-8-sig").strip()
+    assert header == ";".join(cei.ERROR_COLUMNS)
+
+
+def test_write_excel_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
+    written = cei.write_excel(frames, str(tmp_path), file_name="inv.xlsx", sub_path="reports")
+    assert written == str(tmp_path / "reports" / "inv.xlsx")
+    sheets = pd.read_excel(written, sheet_name=None)
+    assert sorted(sheets) == ALL_TABLES
+    assert len(sheets["packages"]) == len(frames.packages)
+
+
+def test_write_excel_to_managed_folder(frames: cei.CodeEnvFrames) -> None:
+    folder = FakeFolder()
+    written = cei.write_excel(frames, folder, sub_path="2026-12-03")
+    assert written == "/2026-12-03/codeenv_inventory.xlsx"
+    sheets = pd.read_excel(io.BytesIO(folder.files[written]), sheet_name=None)
+    assert len(sheets["permissions"]) == len(frames.permissions)
+
+
+def test_unknown_destination_is_rejected(frames: cei.CodeEnvFrames) -> None:
+    with pytest.raises(TypeError, match="dataiku.Folder"):
+        cei.write_csv_files(frames, object())
+
+
+def test_write_dss_datasets_rejects_views(frames: cei.CodeEnvFrames) -> None:
+    with pytest.raises(ValueError, match="Not a dataset table"):
+        cei.write_dss_datasets(frames, {"matrix": "codeenv_matrix"})
+
+
+@pytest.mark.parametrize(
+    ("parts", "expected"),
+    [
+        (("", "a.csv"), "a.csv"),
+        (("/run/", "a.csv"), "run/a.csv"),
+        (("run/2026", "/a.csv"), "run/2026/a.csv"),
+    ],
+)
+def test_join_folder_path(parts: tuple[str, ...], expected: str) -> None:
+    assert cei.join_folder_path(*parts) == expected

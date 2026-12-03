@@ -1,0 +1,946 @@
+"""Code env inventory for DSS: configuration, requested packages, installed packages, permissions.
+
+Everything comes out as pandas DataFrames, for one code env or for all code envs of a node.
+Read-only: one GET per code env, no usage lookup.
+
+    import dataiku
+    import codeenv_inventory as cei
+
+    client = dataiku.api_client()
+
+    # One code env
+    frames = cei.get_code_env_frames(client, "cdp-std-py310-2026q4")
+    frames.packages
+
+    # All code envs of the node
+    frames = cei.get_all_code_env_frames(client, node_label="design-prod")
+    frames.packages, frames.configs, frames.permissions, frames.errors
+
+To read another node, pass dataikuapi.DSSClient(url, api_key) instead of dataiku.api_client(),
+and merge several nodes with CodeEnvFrames.concat([...]).
+
+The four DataFrames (columns fixed by DATASET_COLUMNS, kept even when empty):
+
+    packages     one row per code env x package: requested_spec next to installed_version, and a status
+                 env_name  | package  | requested_spec  | installed_version | status
+                 std-py310 | pandas   |                 | 2.2.3             | NOT_REQUESTED (core or dependency)
+                 std-py310 | xlrd     | xlrd==2.0.2     | 2.0.2             | OK
+                 legacy    | requests | requests==2.31  | 2.28.0            | OUT_OF_SPEC
+                 legacy    | openpyxl | openpyxl        |                   | NOT_INSTALLED
+    configs      one row per code env (per version on Automation nodes): interpreter, core package set,
+                 Jupyter, owner, containers, one-line permissions summary
+    permissions  one row per code env x grantee (owner, everyone, group, user) with can_use / can_update /
+                 can_manage_users
+    errors       code envs, or whole nodes, that could not be read
+
+All four share the identity columns node, env_lang, env_name (+ version_id where it applies).
+
+Optional views built from frames.packages: find_package(), package_matrix(), version_spread(),
+requested_issues(). Outputs: write_dss_datasets(), write_csv_files(), write_excel(), the last two
+to a local directory or a dataiku.Folder.
+
+Tested against dataiku-api-client 13.2.4 and pandas 2.2. The caller needs "Manage all code envs"
+(or admin) to read every env.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+Row = dict[str, Any]
+
+DEFAULT_LANGUAGES = ("PYTHON",)
+DEFAULT_NODE_LABEL = "local"
+
+REQUIREMENT_PATTERN = re.compile(
+    r"""^\s*
+    (?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)      # distribution name
+    \s*(?:\[[^\]]*\])?                        # optional [extras], ignored
+    \s*(?P<rest>.*)$                          # version specifier, URL and/or marker
+    """,
+    re.VERBOSE,
+)
+EGG_PATTERN = re.compile(r"[#&]egg=(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)")
+
+# Status values of the packages DataFrame
+STATUS_OK = "OK"  # requested, installed, version matches the spec
+STATUS_OUT_OF_SPEC = "OUT_OF_SPEC"  # requested, installed, version outside the spec
+STATUS_UNCHECKED = "UNCHECKED"  # requested and installed, spec not checkable (URL, editable, odd specifier)
+STATUS_NOT_INSTALLED = "NOT_INSTALLED"  # requested, absent from the installed list
+STATUS_NO_INSTALLED_LIST = "NO_INSTALLED_LIST"  # requested, env has no installed list (never built?)
+STATUS_NOT_REQUESTED = "NOT_REQUESTED"  # installed as core package or dependency
+
+# Grantee types of the permissions DataFrame
+GRANTEE_OWNER = "owner"  # env owner: implicitly holds every right
+GRANTEE_EVERYONE = "everyone"  # "Usable by all" is on: every user can use the env
+GRANTEE_GROUP = "group"  # explicit permission given to a group
+GRANTEE_USER = "user"  # explicit permission given to a single user
+
+# Columns of each DataFrame, in output order. Row builders produce exactly these keys
+# (configs adds raw_desc_json at the end when include_raw_desc=True).
+PACKAGE_COLUMNS = [
+    "node",
+    "env_lang",
+    "env_name",
+    "version_id",
+    "deployment_mode",
+    "python_interpreter",
+    "core_packages_set",
+    "package",
+    "package_name",
+    "is_requested",
+    "requested_spec",
+    "requested_specifier",
+    "requested_pinned_version",
+    "is_installed",
+    "installed_version",
+    "install_source",
+    "status",
+]
+CONFIG_COLUMNS = [
+    "node",
+    "env_lang",
+    "env_name",
+    "version_id",
+    "deployment_mode",
+    "python_interpreter",
+    "install_core_packages",
+    "core_packages_set",
+    "install_jupyter_support",
+    "conda",
+    "env_owner",
+    "usable_by_all",
+    "permissions_summary",
+    "all_container_confs",
+    "container_confs",
+    "requested_count",
+    "requested_options",
+    "installed_count",
+    "conda_spec_count",
+]
+PERMISSION_COLUMNS = [
+    "node",
+    "env_lang",
+    "env_name",
+    "deployment_mode",
+    "env_owner",
+    "usable_by_all",
+    "grantee_type",
+    "grantee",
+    "can_use",
+    "can_update",
+    "can_manage_users",
+]
+ERROR_COLUMNS = ["node", "env_lang", "env_name", "error"]
+DATASET_COLUMNS = {
+    "packages": PACKAGE_COLUMNS,
+    "configs": CONFIG_COLUMNS,
+    "permissions": PERMISSION_COLUMNS,
+    "errors": ERROR_COLUMNS,
+}
+
+
+# ---------------------------------------------------------------------------
+# Parsing requirement and pip freeze lines
+# ---------------------------------------------------------------------------
+
+
+def normalize_package_name(name: str) -> str:
+    """PEP 503 normalisation, so 'XlsxWriter', 'xlsxwriter' and 'xlsx_writer' compare equal."""
+    return re.sub(r"[-_.]+", "-", name).lower().strip()
+
+
+def clean_lines(text: str | None) -> list[str]:
+    """Split a multi-line spec, drop blank lines and full-line comments, strip trailing comments."""
+    lines: list[str] = []
+    if not text:
+        return lines
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        # " #" starts an inline comment; a bare "#" may belong to a URL fragment (#egg=...)
+        if " #" in line:
+            line = line.split(" #")[0].strip()
+        lines.append(line)
+    return lines
+
+
+def exact_pin_version(specifier: str) -> str | None:
+    """Return X for '==X' or '===X' alone; None for ranges, wildcards or several clauses."""
+    if "," in specifier:
+        return None
+    for operator in ("===", "=="):
+        if specifier.startswith(operator):
+            version = specifier[len(operator) :].strip()
+            if version and "*" not in version:
+                return version
+    return None
+
+
+def parse_requested_line(line: str) -> Row:
+    """Parse one requirements line.
+
+    kind is one of: requirement, url, editable, option, unparsed.
+    pinned_version is filled only for an exact pin (==X, not ==X.*).
+    """
+    parsed: Row = {
+        "package": None,
+        "package_normalized": None,
+        "specifier": "",
+        "pinned_version": None,
+        "kind": "unparsed",
+        "raw_line": line,
+    }
+
+    if line.startswith(("-e ", "--editable")):
+        parsed["kind"] = "editable"
+    elif line.startswith("-"):
+        parsed["kind"] = "option"
+        return parsed
+    elif line.startswith(("git+", "http:", "https:", "file:")):
+        parsed["kind"] = "url"
+
+    if parsed["kind"] in ("editable", "url"):
+        egg_match = EGG_PATTERN.search(line)
+        if egg_match:
+            parsed["package"] = egg_match.group("name")
+            parsed["package_normalized"] = normalize_package_name(egg_match.group("name"))
+        return parsed
+
+    match = REQUIREMENT_PATTERN.match(line)
+    if not match:
+        return parsed
+
+    name = match.group("name")
+    rest = match.group("rest").strip()
+    if ";" in rest:
+        rest = rest.split(";", 1)[0].strip()
+
+    parsed["package"] = name
+    parsed["package_normalized"] = normalize_package_name(name)
+
+    if rest.startswith("@"):
+        parsed["kind"] = "url"
+        parsed["specifier"] = rest
+        return parsed
+
+    parsed["kind"] = "requirement"
+    parsed["specifier"] = rest.replace(" ", "")
+    parsed["pinned_version"] = exact_pin_version(parsed["specifier"])
+    return parsed
+
+
+def conda_to_pip_line(line: str) -> str:
+    """Turn a conda spec 'numpy=1.26.4' (single '=') into 'numpy==1.26.4'; leave other forms as they are."""
+    conda_pin = re.match(r"^(?P<name>[A-Za-z0-9._-]+)=(?P<version>[^=<>!~\s]+)$", line)
+    if conda_pin:
+        return f"{conda_pin.group('name')}=={conda_pin.group('version')}"
+    return line
+
+
+def parse_installed_line(line: str) -> Row:
+    """Parse one 'pip freeze' line: 'name==1.0', 'name @ file:///...', '-e git+...#egg=name'."""
+    parsed: Row = {
+        "package": None,
+        "package_normalized": None,
+        "version": None,
+        "source": "pypi",
+        "raw_line": line,
+    }
+
+    if line.startswith(("-e ", "--editable")):
+        parsed["source"] = "editable"
+        egg_match = EGG_PATTERN.search(line)
+        if egg_match:
+            parsed["package"] = egg_match.group("name")
+    elif " @ " in line:
+        name, location = [part.strip() for part in line.split(" @ ", 1)]
+        parsed["package"] = name
+        parsed["source"] = "local" if location.startswith("file:") else "url"
+    elif "===" in line:
+        name, version = line.split("===", 1)
+        parsed["package"] = name.strip()
+        parsed["version"] = version.strip()
+    elif "==" in line:
+        name, version = line.split("==", 1)
+        parsed["package"] = name.strip()
+        parsed["version"] = version.strip()
+    else:
+        # R envs and unexpected lines: keep "name version" or "name" as best effort
+        tokens = line.replace('"', " ").replace(",", " ").split()
+        if tokens:
+            parsed["package"] = tokens[0]
+            parsed["version"] = tokens[1] if len(tokens) > 1 else None
+            parsed["source"] = "other"
+
+    if parsed["package"]:
+        parsed["package_normalized"] = normalize_package_name(parsed["package"])
+    return parsed
+
+
+def specifier_allows(specifier: str, version: str) -> bool | None:
+    """True/False when the specifier can be evaluated, None when it cannot.
+
+    Uses 'packaging' when available; without it, only exact pins are checked.
+    """
+    if not specifier:
+        return True
+    if specifier.startswith("@"):
+        return None
+    try:
+        from packaging.specifiers import InvalidSpecifier, SpecifierSet
+        from packaging.version import InvalidVersion, Version
+    except ImportError:
+        pinned = exact_pin_version(specifier)
+        return None if pinned is None else pinned == version
+    try:
+        return Version(version) in SpecifierSet(specifier)
+    except (InvalidSpecifier, InvalidVersion):
+        return None
+
+
+def version_sort_key(version: Any) -> tuple[int, Any]:
+    """Sort key for versions: numeric with 'packaging', text otherwise; missing versions first."""
+    if not isinstance(version, str) or not version:
+        return (0, "")
+    try:
+        from packaging.version import InvalidVersion, Version
+    except ImportError:
+        return (2, version)
+    try:
+        return (1, Version(version))
+    except InvalidVersion:
+        return (2, version)
+
+
+# ---------------------------------------------------------------------------
+# Building rows from a code env definition
+# ---------------------------------------------------------------------------
+
+
+def first_value(*candidates: Any) -> Any:
+    """First candidate that is not None."""
+    for candidate in candidates:
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def split_versions(raw_env: Row) -> list[tuple[str, Row]]:
+    """Return (version_id, block) pairs holding the package lists.
+
+    Design node: one block, the definition itself.
+    Automation node: each entry of 'versions' (versioned envs), 'currentVersion'
+    (single-version envs) or 'noVersion' (plugin and external envs).
+    """
+    versions = raw_env.get("versions")
+    if versions:
+        return [(str(version.get("versionId", "")), version) for version in versions]
+    if raw_env.get("currentVersion"):
+        current = raw_env["currentVersion"]
+        return [(str(current.get("versionId", "current")), current)]
+    if raw_env.get("noVersion"):
+        return [("", raw_env["noVersion"])]
+    return [("", raw_env)]
+
+
+def read_deployment_mode(summary: Row, raw_env: Row) -> Any:
+    """Deployment mode from the definition, or from the env list entry."""
+    return first_value(raw_env.get("deploymentMode"), summary.get("deploymentMode"))
+
+
+def read_env_owner(raw_env: Row) -> Any:
+    """Owner: in desc on Design nodes, at the top level on Automation nodes."""
+    env_desc = raw_env.get("desc") or {}
+    return first_value(env_desc.get("owner"), raw_env.get("owner"))
+
+
+def format_permissions(permissions: list[Row] | None) -> str:
+    """Compact text for the configs DataFrame: 'group:use+update+manage; user:use'."""
+    if not permissions:
+        return ""
+    parts = []
+    for permission in permissions:
+        rights = []
+        if permission.get("use"):
+            rights.append("use")
+        if permission.get("update"):
+            rights.append("update")
+        if permission.get("manageUsers"):
+            rights.append("manage")
+        grantee = permission.get("group") or permission.get("user")
+        parts.append(f"{grantee}:{'+'.join(rights) or 'none'}")
+    return "; ".join(parts)
+
+
+def build_config_row(
+    node_label: str, summary: Row, raw_env: Row, version_id: str, block: Row, include_raw_desc: bool
+) -> Row:
+    """One row of the configs DataFrame for a code env (or one version of it on an Automation node)."""
+    block_desc = block.get("desc") or {}
+    env_desc = raw_env.get("desc") or {}
+
+    pip_lines = clean_lines(block.get("specPackageList"))
+    option_lines = [line for line in pip_lines if parse_requested_line(line)["kind"] == "option"]
+    container_confs = (
+        first_value(block_desc.get("containerConfs"), env_desc.get("containerConfs"), raw_env.get("containerConfs"))
+        or []
+    )
+
+    row: Row = {
+        "node": node_label,
+        "env_lang": summary.get("envLang"),
+        "env_name": summary.get("envName"),
+        "version_id": version_id,
+        "deployment_mode": read_deployment_mode(summary, raw_env),
+        "python_interpreter": first_value(
+            block_desc.get("pythonInterpreter"), env_desc.get("pythonInterpreter"), summary.get("pythonInterpreter")
+        ),
+        "install_core_packages": first_value(
+            block_desc.get("installCorePackages"), env_desc.get("installCorePackages")
+        ),
+        "core_packages_set": first_value(block_desc.get("corePackagesSet"), env_desc.get("corePackagesSet")),
+        "install_jupyter_support": first_value(
+            block_desc.get("installJupyterSupport"), env_desc.get("installJupyterSupport")
+        ),
+        "conda": first_value(block_desc.get("conda"), env_desc.get("conda")),
+        "env_owner": read_env_owner(raw_env),
+        "usable_by_all": bool(raw_env.get("usableByAll")),
+        "permissions_summary": format_permissions(raw_env.get("permissions")),
+        "all_container_confs": first_value(
+            block_desc.get("allContainerConfs"), env_desc.get("allContainerConfs"), raw_env.get("allContainerConfs")
+        ),
+        "container_confs": " ".join(container_confs),
+        "requested_count": len(pip_lines) - len(option_lines),
+        "requested_options": " ".join(option_lines),
+        "installed_count": len(clean_lines(block.get("actualPackageList"))),
+        "conda_spec_count": len(clean_lines(block.get("specCondaEnvironment"))),
+    }
+    if include_raw_desc:
+        row["raw_desc_json"] = json.dumps(block_desc or env_desc, sort_keys=True)
+    return row
+
+
+def build_permission_rows(node_label: str, summary: Row, raw_env: Row) -> list[Row]:
+    """Rows of the permissions DataFrame: owner, 'everyone' if usable by all, then each group or user.
+
+    Permissions are set on the env, not on its versions, so Automation envs get one set of rows.
+    """
+    owner = read_env_owner(raw_env)
+    usable_by_all = bool(raw_env.get("usableByAll"))
+    base_row: Row = {
+        "node": node_label,
+        "env_lang": summary.get("envLang"),
+        "env_name": summary.get("envName"),
+        "deployment_mode": read_deployment_mode(summary, raw_env),
+        "env_owner": owner,
+        "usable_by_all": usable_by_all,
+    }
+
+    rows = []
+    if owner:
+        rows.append(
+            {
+                **base_row,
+                "grantee_type": GRANTEE_OWNER,
+                "grantee": owner,
+                "can_use": True,
+                "can_update": True,
+                "can_manage_users": True,
+            }
+        )
+    if usable_by_all:
+        rows.append(
+            {
+                **base_row,
+                "grantee_type": GRANTEE_EVERYONE,
+                "grantee": "*",
+                "can_use": True,
+                "can_update": False,
+                "can_manage_users": False,
+            }
+        )
+    for permission in raw_env.get("permissions") or []:
+        if permission.get("group"):
+            grantee_type = GRANTEE_GROUP
+            grantee = permission["group"]
+        else:
+            grantee_type = GRANTEE_USER
+            grantee = permission.get("user")
+        rows.append(
+            {
+                **base_row,
+                "grantee_type": grantee_type,
+                "grantee": grantee,
+                "can_use": bool(permission.get("use")),
+                "can_update": bool(permission.get("update")),
+                "can_manage_users": bool(permission.get("manageUsers")),
+            }
+        )
+    return rows
+
+
+def requested_by_package(block: Row) -> dict[str, list[Row]]:
+    """Requested lines grouped by normalised package name (pip spec, then conda spec)."""
+    grouped: dict[str, list[Row]] = {}
+    for line in clean_lines(block.get("specPackageList")):
+        parsed = parse_requested_line(line)
+        if parsed["package_normalized"]:
+            grouped.setdefault(parsed["package_normalized"], []).append(parsed)
+    for line in clean_lines(block.get("specCondaEnvironment")):
+        parsed = parse_requested_line(conda_to_pip_line(line))
+        parsed["raw_line"] = f"conda: {line}"
+        if parsed["package_normalized"]:
+            grouped.setdefault(parsed["package_normalized"], []).append(parsed)
+    return grouped
+
+
+def installed_by_package(block: Row) -> dict[str, Row]:
+    """Installed packages keyed by normalised name (pip freeze lines)."""
+    installed: dict[str, Row] = {}
+    for line in clean_lines(block.get("actualPackageList")):
+        parsed = parse_installed_line(line)
+        if parsed["package_normalized"]:
+            installed[parsed["package_normalized"]] = parsed
+    return installed
+
+
+def compute_status(requested_lines: list[Row], installed: Row | None, has_installed_list: bool) -> str:
+    """Status of one code env x package row (see the STATUS_* constants)."""
+    if not requested_lines:
+        return STATUS_NOT_REQUESTED
+    if installed is None:
+        return STATUS_NOT_INSTALLED if has_installed_list else STATUS_NO_INSTALLED_LIST
+    if installed["version"] is None:
+        return STATUS_UNCHECKED
+
+    verdicts = []
+    for requested in requested_lines:
+        if requested["kind"] != "requirement":
+            return STATUS_UNCHECKED
+        verdicts.append(specifier_allows(requested["specifier"], installed["version"]))
+    if False in verdicts:
+        return STATUS_OUT_OF_SPEC
+    if None in verdicts:
+        return STATUS_UNCHECKED
+    return STATUS_OK
+
+
+def build_package_rows(config_row: Row, block: Row) -> list[Row]:
+    """Rows of the packages DataFrame: every package requested and/or installed in this env (version)."""
+    requested = requested_by_package(block)
+    installed = installed_by_package(block)
+    has_installed_list = bool(installed)
+
+    rows = []
+    for package in sorted(set(requested) | set(installed)):
+        requested_lines = requested.get(package, [])
+        installed_package = installed.get(package)
+
+        display_name = installed_package["package"] if installed_package else requested_lines[0]["package"]
+        pinned_versions = [line["pinned_version"] for line in requested_lines if line["pinned_version"]]
+
+        rows.append(
+            {
+                "node": config_row["node"],
+                "env_lang": config_row["env_lang"],
+                "env_name": config_row["env_name"],
+                "version_id": config_row["version_id"],
+                "deployment_mode": config_row["deployment_mode"],
+                "python_interpreter": config_row["python_interpreter"],
+                "core_packages_set": config_row["core_packages_set"],
+                "package": package,
+                "package_name": display_name,
+                "is_requested": bool(requested_lines),
+                "requested_spec": " | ".join(line["raw_line"] for line in requested_lines),
+                "requested_specifier": ",".join(line["specifier"] for line in requested_lines if line["specifier"]),
+                "requested_pinned_version": pinned_versions[0] if pinned_versions else None,
+                "is_installed": installed_package is not None,
+                "installed_version": installed_package["version"] if installed_package else None,
+                "install_source": installed_package["source"] if installed_package else None,
+                "status": compute_status(requested_lines, installed_package, has_installed_list),
+            }
+        )
+    return rows
+
+
+def error_row(node_label: str, env_lang: str | None, env_name: str | None, error: BaseException | str) -> Row:
+    """One row of the errors DataFrame; env_lang and env_name are None when a whole node failed."""
+    return {"node": node_label, "env_lang": env_lang, "env_name": env_name, "error": str(error)[:500]}
+
+
+@dataclass
+class InventoryRows:
+    """Row lists accumulated while reading code envs, turned into DataFrames at the end."""
+
+    packages: list[Row] = field(default_factory=list)
+    configs: list[Row] = field(default_factory=list)
+    permissions: list[Row] = field(default_factory=list)
+    errors: list[Row] = field(default_factory=list)
+
+    def add_code_env(self, node_label: str, summary: Row, raw_env: Row, include_raw_desc: bool) -> None:
+        """Add every row of one code env definition (all its versions)."""
+        self.permissions.extend(build_permission_rows(node_label, summary, raw_env))
+        for version_id, block in split_versions(raw_env):
+            config_row = build_config_row(node_label, summary, raw_env, version_id, block, include_raw_desc)
+            self.configs.append(config_row)
+            self.packages.extend(build_package_rows(config_row, block))
+
+
+# ---------------------------------------------------------------------------
+# DataFrames: one code env, all code envs
+# ---------------------------------------------------------------------------
+
+
+def dataset_columns(table_name: str, column_names: Iterable[str]) -> list[str]:
+    """Fixed columns of a dataset, followed by any extra column present (raw_desc_json)."""
+    columns = list(DATASET_COLUMNS[table_name])
+    for column in column_names:
+        if column not in columns:
+            columns.append(column)
+    return columns
+
+
+def rows_to_frame(table_name: str, rows: list[Row]) -> pd.DataFrame:
+    """Row dicts to a DataFrame with the dataset's columns, in order, even when empty."""
+    extra_columns: list[str] = []
+    for row in rows:
+        extra_columns.extend(key for key in row if key not in extra_columns)
+    return pd.DataFrame(rows, columns=dataset_columns(table_name, extra_columns))
+
+
+def empty_frame(table_name: str) -> pd.DataFrame:
+    """Empty DataFrame with the columns of a dataset."""
+    return pd.DataFrame(columns=DATASET_COLUMNS[table_name])
+
+
+@dataclass
+class CodeEnvFrames:
+    """The four inventory DataFrames. Columns are fixed by DATASET_COLUMNS, also when empty."""
+
+    packages: pd.DataFrame = field(default_factory=lambda: empty_frame("packages"))
+    configs: pd.DataFrame = field(default_factory=lambda: empty_frame("configs"))
+    permissions: pd.DataFrame = field(default_factory=lambda: empty_frame("permissions"))
+    errors: pd.DataFrame = field(default_factory=lambda: empty_frame("errors"))
+
+    @classmethod
+    def from_rows(cls, rows: InventoryRows) -> CodeEnvFrames:
+        """Build the DataFrames from accumulated rows."""
+        return cls(
+            packages=rows_to_frame("packages", rows.packages),
+            configs=rows_to_frame("configs", rows.configs),
+            permissions=rows_to_frame("permissions", rows.permissions),
+            errors=rows_to_frame("errors", rows.errors),
+        )
+
+    @classmethod
+    def concat(cls, frames_list: Iterable[CodeEnvFrames]) -> CodeEnvFrames:
+        """Merge several results (typically one per node) into one."""
+        frames_list = list(frames_list)
+        merged = {}
+        for table_name in DATASET_COLUMNS:
+            parts = [getattr(frames, table_name) for frames in frames_list]
+            non_empty_parts = [part for part in parts if not part.empty]
+            if not non_empty_parts:
+                merged[table_name] = empty_frame(table_name)
+                continue
+            combined = pd.concat(non_empty_parts, ignore_index=True)
+            merged[table_name] = combined[dataset_columns(table_name, combined.columns)]
+        return cls(**merged)
+
+    def as_dict(self) -> dict[str, pd.DataFrame]:
+        """DataFrames by dataset name: packages, configs, permissions, errors."""
+        return {table_name: getattr(self, table_name) for table_name in DATASET_COLUMNS}
+
+
+def error_frames(node_label: str, error: BaseException | str) -> CodeEnvFrames:
+    """Result holding a single node-level error, to keep a failing node visible in the merge."""
+    rows = InventoryRows(errors=[error_row(node_label, None, None, error)])
+    return CodeEnvFrames.from_rows(rows)
+
+
+def get_code_env_frames(
+    client: Any,
+    env_name: str,
+    env_lang: str = "PYTHON",
+    node_label: str = DEFAULT_NODE_LABEL,
+    include_raw_desc: bool = False,
+) -> CodeEnvFrames:
+    """DataFrames for one code env. Errors are raised (unknown env, missing rights)."""
+    raw_env = client.get_code_env(env_lang, env_name).get_settings().get_raw()
+    summary = {"envLang": env_lang, "envName": env_name}
+
+    rows = InventoryRows()
+    rows.add_code_env(node_label, summary, raw_env, include_raw_desc)
+    return CodeEnvFrames.from_rows(rows)
+
+
+def list_code_env_summaries(
+    client: Any, languages: Iterable[str] = DEFAULT_LANGUAGES, name_pattern: str | None = None
+) -> list[Row]:
+    """Code envs of the given languages, optionally filtered by a regex on the name."""
+    wanted_languages = {language.upper() for language in languages}
+    name_regex = re.compile(name_pattern) if name_pattern else None
+
+    summaries = []
+    for summary in client.list_code_envs():
+        if summary.get("envLang") not in wanted_languages:
+            continue
+        if name_regex and not name_regex.search(summary.get("envName", "")):
+            continue
+        summaries.append(summary)
+    return summaries
+
+
+def get_all_code_env_frames(
+    client: Any,
+    node_label: str = DEFAULT_NODE_LABEL,
+    languages: Iterable[str] = DEFAULT_LANGUAGES,
+    name_pattern: str | None = None,
+    include_raw_desc: bool = False,
+    verbose: bool = True,
+) -> CodeEnvFrames:
+    """DataFrames for every code env of a node (filtered by language and name regex).
+
+    A code env that cannot be read goes to the errors DataFrame and does not stop the run.
+    """
+    rows = InventoryRows()
+    summaries = list_code_env_summaries(client, languages, name_pattern)
+
+    for index, summary in enumerate(summaries, start=1):
+        env_lang = summary.get("envLang")
+        env_name = summary.get("envName")
+        if verbose:
+            print(f"[{index}/{len(summaries)}] {env_lang} {env_name}")
+        try:
+            raw_env = client.get_code_env(env_lang, env_name).get_settings().get_raw()
+        except Exception as error:  # noqa: BLE001 - one bad env must not stop the inventory
+            rows.errors.append(error_row(node_label, env_lang, env_name, error))
+            continue
+        rows.add_code_env(node_label, summary, raw_env, include_raw_desc)
+
+    if verbose:
+        print(
+            f"{node_label}: {len(rows.configs)} envs/versions, {len(rows.packages)} package rows, "
+            f"{len(rows.permissions)} permission rows, {len(rows.errors)} errors"
+        )
+    return CodeEnvFrames.from_rows(rows)
+
+
+# ---------------------------------------------------------------------------
+# Optional views built from the packages DataFrame
+# ---------------------------------------------------------------------------
+
+
+def env_labels(frame: pd.DataFrame) -> pd.Series:
+    """One label per row: 'node/env_name', or 'node/env_name@version_id' on Automation versions."""
+    labels = frame["node"].astype(str) + "/" + frame["env_name"].astype(str)
+    if "version_id" in frame.columns:
+        version_suffix = frame["version_id"].fillna("").astype(str).map(lambda value: f"@{value}" if value else "")
+        labels = labels + version_suffix
+    return labels
+
+
+def installed_version_labels(packages: pd.DataFrame) -> pd.Series:
+    """Installed version, or '<source>' when pip freeze gave none (editable, local, URL)."""
+    source_labels = "<" + packages["install_source"].astype(str) + ">"
+    return packages["installed_version"].where(packages["installed_version"].notna(), source_labels)
+
+
+def find_package(packages: pd.DataFrame, package_name: str) -> pd.DataFrame:
+    """Rows of the packages DataFrame for one package (any spelling), newest installed version first."""
+    wanted = normalize_package_name(package_name)
+    matches = packages[packages["package"] == wanted].copy()
+    matches["_env"] = env_labels(matches)
+    matches = matches.sort_values("_env")
+    matches = matches.sort_values(
+        "installed_version", key=lambda versions: versions.map(version_sort_key), ascending=False, kind="mergesort"
+    )
+    return matches.drop(columns="_env").reset_index(drop=True)
+
+
+def package_matrix(packages: pd.DataFrame, package_names: Iterable[str] | None = None) -> pd.DataFrame:
+    """Package x code env grid of installed versions (empty string = not installed)."""
+    all_envs = sorted(env_labels(packages).unique()) if not packages.empty else []
+    installed = packages[packages["is_installed"].astype(bool)]
+    if package_names:
+        wanted = [normalize_package_name(name) for name in package_names]
+        installed = installed[installed["package"].isin(wanted)]
+    if installed.empty:
+        return pd.DataFrame(columns=["package", "env_count"])
+
+    cells = pd.DataFrame(
+        {"package": installed["package"], "env": env_labels(installed), "version": installed_version_labels(installed)}
+    )
+    matrix = cells.pivot_table(index="package", columns="env", values="version", aggfunc="first")
+    matrix = matrix.reindex(columns=all_envs).fillna("")
+    matrix.insert(0, "env_count", (matrix != "").sum(axis=1))
+    matrix.columns.name = None
+    return matrix.reset_index()
+
+
+def version_spread(packages: pd.DataFrame, min_versions: int = 2) -> pd.DataFrame:
+    """Packages installed in at least `min_versions` distinct versions across code envs."""
+    columns = ["package", "version_count", "env_count", "versions", "envs_by_version"]
+    installed = packages[packages["is_installed"].astype(bool)]
+    if installed.empty:
+        return pd.DataFrame(columns=columns)
+
+    cells = pd.DataFrame(
+        {"package": installed["package"], "env": env_labels(installed), "version": installed_version_labels(installed)}
+    )
+    spread_rows = []
+    for package, package_cells in cells.groupby("package"):
+        envs_by_version: dict[str, list[str]] = {}
+        for version, version_cells in package_cells.groupby("version"):
+            envs_by_version[str(version)] = sorted(version_cells["env"])
+        if len(envs_by_version) < min_versions:
+            continue
+        ordered_versions = sorted(envs_by_version, key=version_sort_key, reverse=True)
+        spread_rows.append(
+            {
+                "package": package,
+                "version_count": len(ordered_versions),
+                "env_count": len(package_cells),
+                "versions": " | ".join(f"{version} ({len(envs_by_version[version])})" for version in ordered_versions),
+                "envs_by_version": json.dumps({version: envs_by_version[version] for version in ordered_versions}),
+            }
+        )
+    spread = pd.DataFrame(spread_rows, columns=columns)
+    spread = spread.sort_values(["version_count", "env_count", "package"], ascending=[False, False, True])
+    return spread.reset_index(drop=True)
+
+
+def requested_issues(packages: pd.DataFrame) -> pd.DataFrame:
+    """Requested packages whose status is not OK (missing, out of spec, unchecked, never built)."""
+    is_issue = packages["is_requested"].astype(bool) & (packages["status"] != STATUS_OK)
+    return packages[is_issue].reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------
+# Outputs: DSS datasets, CSV and Excel files (local directory or managed folder)
+# ---------------------------------------------------------------------------
+
+
+def report_frames(frames: CodeEnvFrames, include_views: bool = True) -> dict[str, pd.DataFrame]:
+    """The four datasets (always, even empty), then the views that are not empty."""
+    tables = frames.as_dict()
+    if include_views:
+        views = {
+            "matrix": package_matrix(frames.packages),
+            "version_spread": version_spread(frames.packages),
+            "requested_issues": requested_issues(frames.packages),
+        }
+        for view_name, view in views.items():
+            if not view.empty:
+                tables[view_name] = view
+    return tables
+
+
+def write_dss_datasets(frames: CodeEnvFrames, dataset_names: dict[str, str]) -> None:
+    """Inside DSS: write DataFrames to datasets, e.g. {"packages": "codeenv_packages", "errors": "codeenv_errors"}.
+
+    Keys must be packages, configs, permissions or errors: their schema is fixed, even when empty.
+    Build pivots in DSS (Pivot recipe on packages) rather than writing the matrix view,
+    whose columns change from one run to the next.
+    """
+    unknown_tables = [name for name in dataset_names if name not in DATASET_COLUMNS]
+    if unknown_tables:
+        raise ValueError(f"Not a dataset table: {unknown_tables}. Use one of {list(DATASET_COLUMNS)}")
+
+    import dataiku
+
+    tables = frames.as_dict()
+    for table_name, dataset_name in dataset_names.items():
+        dataiku.Dataset(dataset_name).write_with_schema(tables[table_name])
+
+
+# A destination is either a local directory (str or Path) or a dataiku.Folder object.
+Destination = Any
+
+
+def join_folder_path(*parts: str) -> str:
+    """Join path parts with '/', without empty segments: ('', 'run', 'a.csv') -> 'run/a.csv'."""
+    cleaned = [part.strip("/") for part in parts if part and part.strip("/")]
+    return "/".join(cleaned)
+
+
+def write_bytes(destination: Destination, relative_path: str, data: bytes) -> str:
+    """Write bytes to 'relative_path' under a local directory or into a managed folder.
+
+    Managed folders go through upload_data(), which works whatever the folder storage
+    (server filesystem, S3, Azure, GCS, HDFS...). Returns the written location.
+    """
+    if isinstance(destination, (str, Path)):
+        file_path = Path(destination) / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_bytes(data)
+        return str(file_path)
+
+    if not hasattr(destination, "upload_data"):
+        raise TypeError(
+            f"Destination must be a local path (str or Path) or a dataiku.Folder, got {type(destination).__name__}"
+        )
+    folder_path = "/" + relative_path
+    destination.upload_data(folder_path, data)
+    return folder_path
+
+
+def frame_to_csv_bytes(frame: pd.DataFrame) -> bytes:
+    """DataFrame to CSV bytes: semicolon separator, UTF-8 with BOM so French Excel opens it cleanly."""
+    return str(frame.to_csv(sep=";", index=False)).encode("utf-8-sig")
+
+
+def write_csv_files(
+    frames: CodeEnvFrames,
+    destination: Destination,
+    prefix: str = "codeenv",
+    sub_path: str = "",
+    include_views: bool = True,
+) -> list[str]:
+    """Write each table of report_frames() as '<sub_path>/<prefix>_<table>.csv'.
+
+    destination: local directory (str or Path) or dataiku.Folder.
+    sub_path: optional sub-directory, e.g. a run date to keep a history.
+    Returns the written locations.
+    """
+    written = []
+    for table_name, frame in report_frames(frames, include_views).items():
+        relative_path = join_folder_path(sub_path, f"{prefix}_{table_name}.csv")
+        written.append(write_bytes(destination, relative_path, frame_to_csv_bytes(frame)))
+    return written
+
+
+def build_excel_bytes(frames: CodeEnvFrames, include_views: bool = True) -> bytes:
+    """Workbook with one sheet per table of report_frames(), header row frozen. Needs openpyxl."""
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        for table_name, frame in report_frames(frames, include_views).items():
+            sheet_name = table_name[:31]
+            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+            writer.sheets[sheet_name].freeze_panes = "A2"
+    return buffer.getvalue()
+
+
+def write_excel(
+    frames: CodeEnvFrames,
+    destination: Destination,
+    file_name: str = "codeenv_inventory.xlsx",
+    sub_path: str = "",
+    include_views: bool = True,
+) -> str:
+    """Write the workbook as '<sub_path>/<file_name>' to a local directory or a dataiku.Folder.
+
+    Returns the written location.
+    """
+    relative_path = join_folder_path(sub_path, file_name)
+    return write_bytes(destination, relative_path, build_excel_bytes(frames, include_views))

@@ -1,0 +1,49 @@
+[project]
+name = "dss-inventory"
+version = "0.1.0"
+description = "Code env inventory for Dataiku DSS 13.2: packages, configs and permissions as pandas DataFrames"
+readme = "README.md"
+requires-python = ">=3.9"
+# Runtime: what the module needs inside DSS. packaging and openpyxl are optional there
+# (version checks fall back to exact pins; Excel output needs openpyxl).
+dependencies = [
+    "pandas>=1.3",
+    "packaging",
+    "openpyxl",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "dataiku-api-client>=13.2,<13.3",
+]
+
+[tool.uv]
+# Not an installable package: src/codeenv_inventory.py is copied as-is into a DSS project library.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["codeenv_inventory", "fakes"]
+
+[tool.mypy]
+# Recent mypy only targets 3.10+; Python 3.9 compatibility is covered by ruff (target py39)
+# and by running the tests on 3.9.
+strict = true
+files = ["src", "scripts"]
+mypy_path = "src"
+# pandas ships no stubs; dataiku / dataikuapi are untyped
+ignore_missing_imports = true

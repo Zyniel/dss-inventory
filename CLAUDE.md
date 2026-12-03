@@ -1,0 +1,140 @@
+# CLAUDE.md: dss-inventory
+
+## What this is
+
+A read-only inventory of **Dataiku DSS code envs** for ARVAL's CDP platform: DSS 13.2.4 on 15 nodes
+(Design and Automation), with Python 3.9 and 3.10 interpreters available for code envs.
+Code env management is a pain point for the platform team; this tool shows which library is
+installed in which code env, at which version, against what was requested, plus each env's
+configuration and permissions.
+
+It is the companion of the **standard code env proposal** (`cdp-std-py310-2026q4` + ML flavour,
+pinned requirements, governance). The proposal lives in a Claude doc:
+https://claude.ai/artifact/13GwJ4wrvebur5s8G5CUXt
+
+## Layout
+
+```
+src/codeenv_inventory.py         The module. Single file, copied as-is into a DSS project library.
+dss/recipe_codeenv_inventory.py  Python recipe pasted into DSS: all nodes -> 4 datasets (+ optional folder).
+tests/                           pytest: fakes.py (fake DSS client and folder), conftest.py, tests.
+scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
+scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions as JSON (fixture material).
+scripts/build_installer.py       Build dist/create_codeenv_inventory.sh (copy-paste install on a server).
+```
+
+## Commands
+
+```powershell
+uv sync                     # dev env (Python 3.10, see .python-version)
+uv run pytest               # all tests
+uv run ruff check .         # lint
+uv run ruff format .        # format
+uv run mypy                 # strict type check of src/ and scripts/ (3.9 compat comes from ruff + 3.9 tests)
+```
+
+Compatibility checks, to run before calling a change done:
+
+```powershell
+uv run --isolated --python 3.9 pytest   # --isolated keeps .venv on 3.10
+uv run --isolated --no-project --python 3.9 --with "pandas==1.3.5" --with "numpy<1.22" --with "openpyxl==3.0.10" --with packaging --with pytest pytest
+```
+
+## Public API (keep it stable)
+
+- `get_code_env_frames(client, env_name, env_lang="PYTHON", node_label="local", include_raw_desc=False)`:
+  one code env. **Raises** on error (unknown env, missing rights).
+- `get_all_code_env_frames(client, node_label="local", languages=("PYTHON",), name_pattern=None, ...)`:
+  all code envs. An unreadable env becomes a row in `errors`; the run continues.
+- `CodeEnvFrames`: dataclass with `packages`, `configs`, `permissions`, `errors` DataFrames;
+  `CodeEnvFrames.concat([...])` merges nodes; `error_frames(node_label, error)` records a failed node.
+- Views on `frames.packages`: `find_package`, `package_matrix`, `version_spread`, `requested_issues`.
+- Outputs: `write_dss_datasets(frames, {table: dataset})`, `write_csv_files(frames, destination, ...)`,
+  `write_excel(frames, destination, ...)`. A destination is a local path (str / Path) or a `dataiku.Folder`.
+
+`client` is always passed in: `dataiku.api_client()` inside DSS, or `dataikuapi.DSSClient(url, key)`
+for another node.
+
+## Data model rules
+
+- `DATASET_COLUMNS` is the single source of truth for the columns and their order. Adding a column
+  means: the constant, the row builder, and a test (`test_columns_follow_dataset_definitions`).
+- The four datasets keep their columns when empty. Views (matrix, spread, issues) are written only
+  when they have rows. The matrix is never written to a DSS dataset (its columns change per run).
+- Shared identity columns: `node`, `env_lang`, `env_name` (+ `version_id` in packages and configs).
+- `permissions` is per env, never per version. Owner and "usable by all" are rows
+  (`grantee_type` = owner / everyone) next to group and user grants.
+- Package names are compared after PEP 503 normalisation (`normalize_package_name`).
+
+## Hard constraints
+
+- **Runs inside DSS.** The module must stay a single file, with no CLI and no client factory
+  (both were removed on purpose). Runtime dependencies: pandas only; `packaging` and `openpyxl`
+  are optional and imported where used. `dataiku` is imported lazily, only in `write_dss_datasets`.
+- **Python 3.9.** No `match`, no `zip(strict=...)`, no runtime `X | Y` types (annotations are fine
+  thanks to `from __future__ import annotations`).
+- **pandas 1.3.5 to 2.2.** Recipes can run in older code envs. Avoid `DataFrame.map` (2.1+), the
+  `lineterminator` argument of `to_csv` (renamed in 1.5), and concatenating empty frames
+  (FutureWarning in 2.x: filter them out first, as `CodeEnvFrames.concat` does).
+- **dataiku-api-client 13.2.4.** Read code envs with `client.get_code_env(lang, name).get_settings().get_raw()`.
+  Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
+  never use `get_path()` (local filesystem folders only).
+- Never put API keys in the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from the
+  environment; the DSS recipe reads remote-node keys from the running user's secrets.
+
+## DSS payload facts
+
+Verified (docs, community, API client source):
+- Requested packages: `specPackageList`. Installed packages: `actualPackageList` (pip freeze format).
+- Design node: settings at the top level, with `desc.pythonInterpreter`, `desc.installCorePackages`,
+  `desc.corePackagesSet`, `desc.installJupyterSupport`, `desc.owner`, top-level `permissions`
+  (`group`, `use`, `update`, `manageUsers`) and `usableByAll`.
+- Instance default env: general settings `codeEnvs.defaultPythonEnv`.
+
+**Assumed, not yet checked on a live node** (first thing to validate with `scripts/dump_code_env_raw.py`):
+- Automation nodes: package lists under `versions[]` (versioned), `currentVersion` (single) or
+  `noVersion` (plugin / external), owner at the top level.
+- `containerConfs` / `allContainerConfs` location (looked up in version desc, env desc, then top level).
+- Permission entries for a single user carry a `user` key.
+- R `actualPackageList` and conda `specCondaEnvironment` formats (parsed best-effort).
+- The value stored for the "Pandas 2.2" core package set (expected `PANDAS22`).
+
+## Code style
+
+- Production-oriented and readable for junior to intermediate developers: linear loops, named
+  variables, a docstring on every function, no clever one-liners.
+- ruff (line length 120, target py39), `mypy --strict`, pytest. Tests use the fakes, never a live node.
+- Small functions with one job; row builders return plain dicts, DataFrames are built once at the end.
+
+## Agent skills
+
+### Issue tracker
+
+Local markdown: issues and specs live as files under `.scratch/<feature>/` in this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when needed. See `docs/agents/domain.md`.
+
+## Status (2026-12-03)
+
+- Done: one-env and all-envs DataFrames, statuses, permissions, Automation versions, views,
+  DSS dataset / CSV / Excel output to a local folder or managed folder, multi-node recipe.
+- 61 tests pass on Python 3.9 and 3.10, with pandas 2.2 and pandas 1.3.5. ruff and `mypy --strict` clean.
+- Exercised against the real `dataikuapi` 13.2.4 client with a faked HTTP layer and real pip freeze outputs.
+- **Not yet run against a live DSS node.**
+
+## Next steps
+
+1. Run `scripts/run_against_node.py` on the dev Design node; compare a few envs with the DSS UI
+   (Requested packages / Actually installed packages tabs).
+2. Dump raw definitions from an Automation node (versioned and single-version envs, a plugin env)
+   with `scripts/dump_code_env_raw.py`, check the assumed shapes, and turn anonymised samples into
+   fixtures under `tests/fixtures/` with tests that load them.
+3. Deploy the recipe on the dev Design node, then add the other nodes to `NODES` (keys as user secrets).
+4. Build DSS views on `codeenv_packages`: Pivot recipe (package x env_name -> installed_version),
+   and a filter on `status != OK` for requested packages.

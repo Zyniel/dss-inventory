@@ -18,7 +18,10 @@ codeenv_permissions: one row per code env x grantee (owner, everyone, group, use
 with can_use / can_update / can_manage_users.
 """
 
+from __future__ import annotations
+
 from datetime import date
+from typing import Any
 
 import dataiku
 import dataikuapi
@@ -44,16 +47,16 @@ OUTPUT_DATASETS = {
 REPORT_FOLDER = None  # e.g. "codeenv_reports": managed folder output for the Excel + CSV snapshot
 
 
-def read_user_secrets():
+def read_user_secrets() -> dict[str, str]:
     """User secrets of the user running the recipe, as {name: value}."""
     auth_info = dataiku.api_client().get_auth_info(with_secrets=True)
-    secrets = {}
+    secrets: dict[str, str] = {}
     for secret in auth_info.get("secrets", []):
         secrets[secret["key"]] = secret["value"]
     return secrets
 
 
-def client_for(node_url, secret_name, secrets):
+def client_for(node_url: str | None, secret_name: str | None, secrets: dict[str, str]) -> Any:
     """Client for the node this recipe runs on (node_url None), or for a remote node."""
     if node_url is None:
         return dataiku.api_client()
@@ -69,7 +72,7 @@ for node_label, node_url, secret_name in NODES:
     try:
         client = client_for(node_url, secret_name, secrets)
         node_results.append(cei.get_all_code_env_frames(client, node_label=node_label, languages=LANGUAGES))
-    except Exception as error:  # a node that is down must not hide the others
+    except Exception as error:  # noqa: BLE001 - a node that is down must not hide the others (too broad: ADR 0001)
         node_results.append(cei.error_frames(node_label, error))
 
 frames = cei.CodeEnvFrames.concat(node_results)

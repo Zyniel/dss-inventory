@@ -398,7 +398,7 @@ def test_write_excel_to_managed_folder(frames: cei.CodeEnvFrames) -> None:
 
 
 def test_unknown_destination_is_rejected(frames: cei.CodeEnvFrames) -> None:
-    with pytest.raises(TypeError, match="dataiku.Folder"):
+    with pytest.raises(TypeError, match=r"dataiku\.Folder"):
         cei.write_csv_files(frames, object())
 
 

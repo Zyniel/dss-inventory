@@ -21,6 +21,8 @@ tests/                           pytest: fakes.py (fake DSS client and folder), 
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
 scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions as JSON (fixture material).
 scripts/build_installer.py       Build dist/create_codeenv_inventory.sh (copy-paste install on a server).
+docs/adr/                        Decisions, one file each. docs/agents/ configures the Matt Pocock skills.
+claude-setup/                    Generic Dataiku engineer guide (the base coding standard) and its quality-gate hook.
 ```
 
 ## Commands
@@ -30,7 +32,7 @@ uv sync                     # dev env (Python 3.10, see .python-version)
 uv run pytest               # all tests
 uv run ruff check .         # lint
 uv run ruff format .        # format
-uv run mypy                 # strict type check of src/ and scripts/ (3.9 compat comes from ruff + 3.9 tests)
+uv run mypy                 # strict type check of src/, scripts/ and dss/ (3.9 compat comes from ruff + 3.9 tests)
 ```
 
 Compatibility checks, to run before calling a change done:
@@ -43,9 +45,13 @@ uv run --isolated --no-project --python 3.9 --with "pandas==1.3.5" --with "numpy
 ## Public API (keep it stable)
 
 - `get_code_env_frames(client, env_name, env_lang="PYTHON", node_label="local", include_raw_desc=False)`:
-  one code env. **Raises** on error (unknown env, missing rights).
-- `get_all_code_env_frames(client, node_label="local", languages=("PYTHON",), name_pattern=None, ...)`:
-  all code envs. An unreadable env becomes a row in `errors`; the run continues.
+  one code env. **Raises** `CodeEnvReadError` when the env cannot be read (unknown env, missing rights),
+  naming node, language and env, chained to the DSS error.
+- `get_all_code_env_frames(client, node_label="local", languages=("PYTHON",), name_pattern=None, include_raw_desc=False)`:
+  all code envs. An env that cannot be read or parsed becomes a row in `errors`; the run continues
+  (ADR 0001). Progress goes to the module logger.
+- Exceptions: every error the module raises derives from `CodeEnvInventoryError`; a subclass that replaces
+  a built-in also inherits it (`ValueError`, `TypeError`), so existing `except` clauses keep working.
 - `CodeEnvFrames`: dataclass with `packages`, `configs`, `permissions`, `errors` DataFrames;
   `CodeEnvFrames.concat([...])` merges nodes; `error_frames(node_label, error)` records a failed node.
 - Views on `frames.packages`: `find_package`, `package_matrix`, `version_spread`, `requested_issues`.
@@ -79,8 +85,10 @@ for another node.
 - **dataiku-api-client 13.2.4.** Read code envs with `client.get_code_env(lang, name).get_settings().get_raw()`.
   Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
   never use `get_path()` (local filesystem folders only).
-- Never put API keys in the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from the
-  environment; the DSS recipe reads remote-node keys from the running user's secrets.
+- API keys and hostnames stay out of the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from
+  the environment. The DSS recipe reads its node list from the project variable `codeenv_inventory_nodes`
+  (JSON list of `{"label", "url", "secret"}`, `url` null for the node running the recipe) and remote-node
+  keys from the running user's secrets.
 
 ## DSS payload facts
 
@@ -99,12 +107,25 @@ Verified (docs, community, API client source):
 - R `actualPackageList` and conda `specCondaEnvironment` formats (parsed best-effort).
 - The value stored for the "Pandas 2.2" core package set (expected `PANDAS22`).
 
-## Code style
+## Code standards
 
-- Production-oriented and readable for junior to intermediate developers: linear loops, named
-  variables, a docstring on every function, no clever one-liners.
-- ruff (line length 120, target py39), `mypy --strict`, pytest. Tests use the fakes, never a live node.
-- Small functions with one job; row builders return plain dicts, DataFrames are built once at the end.
+Base standard: `claude-setup/dataiku-python-engineer.md`; read its sections 2, 4, 5 and 6 before writing or
+reviewing Python here. This section wins where the two differ. Lint and type settings live in `pyproject.toml`.
+
+- Readable by junior to intermediate developers: linear loops, named variables, small functions with one
+  job, a docstring on every function outside tests.
+- Logging: the module logs through `logging.getLogger(__name__)`. Entry points (recipe, scripts) configure
+  it with `logging.basicConfig(level=logging.INFO)` and print only their results (paths, counts).
+- Errors: module exceptions derive from `CodeEnvInventoryError` and name the node, env or argument
+  involved. Scripts catch `DataikuException` at the boundary and re-raise it with the node URL or label.
+- Failure scope (ADR 0001): an env that cannot be read or parsed, or a node that cannot be reached,
+  becomes an error row; setup errors and bugs fail the job. Each broad `except Exception` says why
+  with `# noqa: BLE001 - <reason>`.
+- Data: row builders return plain dicts and DataFrames are built once at the end; parse results are
+  `TypedDict`s.
+- Types: untyped third-party packages get a targeted mypy override in `pyproject.toml`.
+- Tests: the hand-written fakes in `tests/fakes.py` (the guide's `create_autospec` does not apply), never
+  a live node. Every bug fix starts with a test that fails before the fix.
 
 ## Agent skills
 
@@ -127,14 +148,19 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when
 - 61 tests pass on Python 3.9 and 3.10, with pandas 2.2 and pandas 1.3.5. ruff and `mypy --strict` clean.
 - Exercised against the real `dataikuapi` 13.2.4 client with a faked HTTP layer and real pip freeze outputs.
 - **Not yet run against a live DSS node.**
+- Standards aligned on 2026-12-03 (Code standards, ADR 0001, stricter ruff and mypy). The code does not
+  follow them yet: `print` and `verbose` instead of the logger, built-in exceptions, the recipe's
+  catch-all per node, hardcoded `NODES`, untyped parse results.
 
 ## Next steps
 
-1. Run `scripts/run_against_node.py` on the dev Design node; compare a few envs with the DSS UI
+1. Bring the code in line with Code standards and fix the code review findings, test first.
+2. Run `scripts/run_against_node.py` on the dev Design node; compare a few envs with the DSS UI
    (Requested packages / Actually installed packages tabs).
-2. Dump raw definitions from an Automation node (versioned and single-version envs, a plugin env)
+3. Dump raw definitions from an Automation node (versioned and single-version envs, a plugin env)
    with `scripts/dump_code_env_raw.py`, check the assumed shapes, and turn anonymised samples into
    fixtures under `tests/fixtures/` with tests that load them.
-3. Deploy the recipe on the dev Design node, then add the other nodes to `NODES` (keys as user secrets).
-4. Build DSS views on `codeenv_packages`: Pivot recipe (package x env_name -> installed_version),
+4. Deploy the recipe on the dev Design node, then add the other nodes to `codeenv_inventory_nodes`
+   (keys as user secrets).
+5. Build DSS views on `codeenv_packages`: Pivot recipe (package x env_name -> installed_version),
    and a filter on `status != OK` for requested packages.

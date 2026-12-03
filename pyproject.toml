@@ -30,20 +30,38 @@ pythonpath = ["src", "tests"]
 addopts = "-q"
 
 [tool.ruff]
+# The engineer guide (claude-setup/) defaults to 100; this project keeps 120 (CLAUDE.md, Code standards).
 line-length = 120
 target-version = "py39"
+# Generic agent and hook copied in from outside; they follow the guide's own settings.
+extend-exclude = ["claude-setup"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+# Rule set of claude-setup/dataiku-python-engineer.md section 5, plus BLE: every broad
+# `except Exception` must say why with `# noqa: BLE001 - <reason>` (see docs/adr/0001).
+select = ["E", "W", "F", "I", "B", "UP", "FA", "SIM", "N", "D", "S", "PTH", "LOG", "G", "RUF", "BLE"]
+# SIM110 rewrites explicit loops into any()/all() one-liners; the house style is linear loops.
+ignore = ["SIM110"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.isort]
 known-first-party = ["codeenv_inventory", "fakes"]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D"]
 
 [tool.mypy]
 # Recent mypy only targets 3.10+; Python 3.9 compatibility is covered by ruff (target py39)
 # and by running the tests on 3.9.
 strict = true
-files = ["src", "scripts"]
+files = ["src", "scripts", "dss"]
 mypy_path = "src"
-# pandas ships no stubs; dataiku / dataikuapi are untyped
+
+# Untyped third-party packages only, never a global ignore: pandas ships no stubs,
+# dataiku / dataikuapi have no type information, openpyxl has no py.typed marker.
+[[tool.mypy.overrides]]
+module = ["pandas", "pandas.*", "dataiku", "dataiku.*", "dataikuapi", "dataikuapi.*", "openpyxl", "openpyxl.*"]
 ignore_missing_imports = true

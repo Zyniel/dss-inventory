@@ -34,6 +34,11 @@ def dump_one(client: Any, env_lang: str, env_name: str, output_dir: Path) -> Pat
 
 
 def main() -> int:
+    """Dump one code env (--env) or every env of a language (--all) as JSON files.
+
+    Returns:
+        The process exit code: 0 on success, 2 when the environment or the arguments are incomplete.
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--node-label", required=True, help="short node name, used in the output folder")
     parser.add_argument("--env", default=None, help="one code env name")

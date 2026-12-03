@@ -24,10 +24,15 @@ import dataikuapi
 # The project is not installed as a package: make src/ importable when run as a script
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import codeenv_inventory as cei  # noqa: E402
+import codeenv_inventory as cei
 
 
 def main() -> int:
+    """Build the inventory of one node (or one env with --env) and write the Excel and CSV files.
+
+    Returns:
+        The process exit code: 0 on success, 2 when DKU_DSS_URL or DKU_API_KEY is missing.
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--node-label", required=True, help="short node name, used in rows and in the output folder")
     parser.add_argument("--env", default=None, help="one code env name; all code envs when omitted")

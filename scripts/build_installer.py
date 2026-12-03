@@ -81,6 +81,7 @@ def build_script() -> str:
 
 
 def main() -> None:
+    """Write dist/create_codeenv_inventory.sh and print its path."""
     output_path = PROJECT_ROOT / "dist" / "create_codeenv_inventory.sh"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     # newline="\n": the script must keep LF line endings even when built on Windows

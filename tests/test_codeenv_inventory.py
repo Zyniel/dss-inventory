@@ -83,6 +83,22 @@ def test_requested_archive_url_matches_by_file_name(url: str) -> None:
     assert row["status"] == cei.STATUS_UNCHECKED
 
 
+WHEEL_URL = "https://files.example/wheels/my_pkg-1.0-py3-none-any.whl"
+
+
+@pytest.mark.parametrize(
+    ("marker", "installed", "status"),
+    [
+        ("python_version >= '3.8'", f"my-pkg @ {WHEEL_URL}", cei.STATUS_UNCHECKED),
+        ("sys_platform == 'win32'", "pandas==2.2.3", cei.STATUS_NOT_APPLICABLE),
+    ],
+)
+def test_requested_url_keeps_its_marker(marker: str, installed: str, status: str) -> None:
+    row = probe_row("my-pkg", spec=f"{WHEEL_URL} ; {marker}", installed=installed)
+    assert row["requested_spec"] == f"{WHEEL_URL} ; {marker}"
+    assert row["status"] == status
+
+
 WINDOWS_ONLY = "pywin32==306 ; sys_platform == 'win32'"
 BEFORE_PY311 = "tomli==2.0.1 ; python_version < '3.11'"
 
@@ -100,6 +116,38 @@ def test_markers_are_evaluated_for_the_env_python(
     package: str, spec: str, installed: str, interpreter: str, status: str
 ) -> None:
     assert probe_row(package, spec=spec, installed=installed, interpreter=interpreter)["status"] == status
+
+
+NUMPY_BY_PYTHON = "numpy==1.26.4 ; python_version >= '3.10'\nnumpy==1.24.4 ; python_version < '3.10'"
+
+
+@pytest.mark.parametrize(
+    ("spec", "installed", "status"),
+    [
+        (NUMPY_BY_PYTHON, "numpy==1.26.4", cei.STATUS_UNCHECKED),  # the 1.24.4 line may not apply
+        (NUMPY_BY_PYTHON, "numpy==1.25.0", cei.STATUS_UNCHECKED),
+        ("numpy==1.26.4\n" + NUMPY_BY_PYTHON, "numpy==1.25.0", cei.STATUS_OUT_OF_SPEC),  # the plain line applies
+        ("numpy==1.26.4\n" + NUMPY_BY_PYTHON, "pandas==2.2.3", cei.STATUS_NOT_INSTALLED),
+    ],
+)
+def test_a_marker_that_cannot_be_evaluated_proves_nothing(spec: str, installed: str, status: str) -> None:
+    assert probe_row("numpy", spec=spec, installed=installed, interpreter="CUSTOM")["status"] == status
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "platform_machine == 'x86_64'",
+        "platform_release >= '5'",
+        "platform_version != ''",
+        "python_full_version >= '3.10.4'",
+        "implementation_version >= '3.10'",
+    ],
+)
+def test_markers_on_the_node_machine_are_not_guessed(marker: str) -> None:
+    # DSS records neither the node's hardware nor its full Python version: never use the workstation's values
+    row = probe_row("foo", spec=f"foo==1.0 ; {marker}", installed="pandas==2.2.3")
+    assert row["status"] == cei.STATUS_UNCHECKED
 
 
 def test_requested_issues_leave_out_markers_that_do_not_apply() -> None:
@@ -120,13 +168,22 @@ def hide_packaging(monkeypatch: pytest.MonkeyPatch) -> None:
         ("foo==1.0", "foo==1.0.1", cei.STATUS_OUT_OF_SPEC),
         ("foo>=1.0", "foo==1.0.1", cei.STATUS_UNCHECKED),  # ranges need packaging
         ("foo==1.0 ; sys_platform == 'win32'", "bar==1.0", cei.STATUS_UNCHECKED),  # markers need packaging
+        ("foo==1.0.*", "foo==1.0.5", cei.STATUS_OK),  # prefix match (what a conda 'foo=1.0' becomes)
+        ("foo==1.0.*", "foo==1.1", cei.STATUS_OUT_OF_SPEC),
+        ("foo==1.0.*", "foo==1", cei.STATUS_OK),  # 1 is 1.0
     ],
 )
-def test_without_packaging_exact_pins_compare_releases(
+def test_without_packaging_pins_compare_releases(
     monkeypatch: pytest.MonkeyPatch, spec: str, installed: str, status: str
 ) -> None:
     hide_packaging(monkeypatch)
     assert probe_row("foo", spec=spec, installed=installed)["status"] == status
+
+
+def test_without_packaging_conda_pin_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    hide_packaging(monkeypatch)
+    row = probe_row("numpy", conda_spec="numpy=1.26.4", installed="numpy==1.26.4")
+    assert row["status"] == cei.STATUS_OK
 
 
 @pytest.mark.parametrize(
@@ -484,6 +541,13 @@ def test_missing_node_list_says_what_to_add() -> None:
         ("design-dev", "must be a list"),
         ([{"url": None}], "label"),
         ([{"label": "automation-dev", "url": "https://automation-dev.example:11200"}], "automation-dev.*secret"),
+        # a typo must not turn a remote node into the local one
+        ([{"label": "automation-dev", "URL": "https://automation-dev.example:11200", "secret": "K"}], "URL"),
+        ([{"label": "automation-dev", "secret": "DSS_KEY_AUTO"}], "automation-dev.*url"),
+        ([{"label": "automation-dev", "url": "automation-dev.example:11200", "secret": "K"}], "http"),
+        ([{"label": "automation-dev", "url": 11200, "secret": "K"}], "url"),
+        ([{"label": "automation-dev", "url": "https://automation-dev.example:11200", "secret": ["K"]}], "secret"),
+        ([{"label": "design-dev"}, {"label": "design-dev"}], "design-dev.*twice"),
     ],
 )
 def test_invalid_node_list_is_rejected(nodes: Any, message: str) -> None:

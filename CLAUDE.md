@@ -157,7 +157,9 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when
 - Code review of 2026-12-03 addressed: failure scope per ADR 0001, exception hierarchy, logging, node
   list in a project variable, conda / wheel URL / marker / inline comment / no-packaging edge cases,
   typed parse results. Open points are issues under `.scratch/inventory-follow-ups/issues/`.
-- 92 tests pass on Python 3.9 and 3.10, with pandas 2.2 and pandas 1.3.5. ruff and `mypy --strict` clean.
+- 113 tests pass on Python 3.9 and 3.10, with pandas 2.2 and pandas 1.3.5. ruff and `mypy --strict` clean.
+- Review of the fixes (2026-12-03) addressed: unknown markers give UNCHECKED (no workstation values), conda
+  `==X.*` checked without `packaging`, URL lines keep their marker, strict node list, dump script exit codes.
 - Exercised against the real `dataikuapi` 13.2.4 client with a faked HTTP layer and real pip freeze outputs.
 - **Not yet run against a live DSS node.** The recipe has not run in DSS since the node list moved to a
   project variable.

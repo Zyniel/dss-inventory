@@ -18,4 +18,10 @@ per-env read and parse fail the job, so a misconfiguration cannot hide behind a 
 
 - A bug in the payload parser shows up as error rows, not as a failed job: `codeenv_errors` is the table to watch,
   and its rows carry the exception type and message.
-- Every broad `except Exception` carries `# noqa: BLE001 - <reason>` (ruff rule BLE is enabled for this).
+- A node that rejects the API key (wrong key in the user secret, or missing rights) is a node that cannot be read:
+  an error row, not a failed job. Telling a rejected key apart would rely on HTTP statuses that `dataikuapi`
+  13.2.4 does not expose (its `DataikuException` keeps only the DSS error type and message). A missing secret
+  still fails the job.
+- A broad `except Exception` that does not re-raise carries `# noqa: BLE001 - <reason>` (ruff rule BLE is enabled
+  for this). One that re-raises, wrapping the DSS error with the node and env named, needs no `noqa`: ruff does
+  not flag it.

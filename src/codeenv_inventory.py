@@ -52,7 +52,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, Final, Literal, TypedDict
 
 import pandas as pd
 
@@ -75,36 +75,46 @@ REQUIREMENT_PATTERN = re.compile(
 EGG_PATTERN = re.compile(r"[#&]egg=(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)")
 # Whitespace (space or tab) then '#' starts an inline comment; a bare '#' may be a URL fragment (#egg=...)
 INLINE_COMMENT_PATTERN = re.compile(r"\s+#")
+# After a URL, the environment marker needs whitespace before ';' (PEP 508): a bare ';' may belong to the URL
+URL_MARKER_PATTERN = re.compile(r"\s+;")
 SDIST_SUFFIXES = (".tar.gz", ".tar.bz2", ".zip")
 RELEASE_PATTERN = re.compile(r"^\d+(\.\d+)*$")  # plain release numbers: '1', '1.2', '1.2.0'
 INTERPRETER_PATTERN = re.compile(r"^PYTHON(?P<major>\d)(?P<minor>\d+)$")  # PYTHON310 -> 3.10
 # DSS nodes run on Linux. Marker variables not listed here come from the Python running this module.
 LINUX_MARKER_ENVIRONMENT = {"sys_platform": "linux", "platform_system": "Linux", "os_name": "posix"}
+# Marker variables DSS does not record (node hardware and kernel, full Python version): such a marker is unknown
+NODE_ONLY_MARKER_PATTERN = re.compile(
+    r"\b(platform_machine|platform_release|platform_version|python_full_version|implementation_version)\b"
+)
 # conda 'name=version' or 'name=version=build' (single '=' signs)
 CONDA_PIN_PATTERN = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)=(?P<version>[^=<>!~\s]+)(?:=(?P<build>\S+))?$")
 
 # Status values of the packages DataFrame
 STATUS_OK = "OK"  # requested, installed, version matches the spec
 STATUS_OUT_OF_SPEC = "OUT_OF_SPEC"  # requested, installed, version outside the spec
-STATUS_UNCHECKED = "UNCHECKED"  # requested and installed, spec not checkable (URL, editable, odd specifier)
+# requested and installed with a spec not checkable (URL, editable, odd specifier), or requested under a
+# marker that cannot be evaluated (installed or not): see compute_status
+STATUS_UNCHECKED = "UNCHECKED"
 STATUS_NOT_INSTALLED = "NOT_INSTALLED"  # requested, absent from the installed list
 STATUS_NO_INSTALLED_LIST = "NO_INSTALLED_LIST"  # requested, env has no installed list (never built?)
 STATUS_NOT_REQUESTED = "NOT_REQUESTED"  # installed as core package or dependency
 STATUS_NOT_APPLICABLE = "NOT_APPLICABLE"  # requested only under an environment marker that is false for this env
 
-# Kinds of requested lines (parse_requested_line)
-KIND_REQUIREMENT = "requirement"  # name with an optional version specifier: checkable
-KIND_URL = "url"  # name @ URL, or a bare URL (VCS, wheel, sdist)
-KIND_EDITABLE = "editable"  # -e <path or VCS URL>
-KIND_OPTION = "option"  # pip option line (--extra-index-url ...), no package
-KIND_UNPARSED = "unparsed"  # anything else
+# Kinds of requested lines (parse_requested_line). Final keeps each value's literal type, checked against LineKind.
+LineKind = Literal["requirement", "url", "editable", "option", "unparsed"]
+KIND_REQUIREMENT: Final = "requirement"  # name with an optional version specifier: checkable
+KIND_URL: Final = "url"  # name @ URL, or a bare URL (VCS, wheel, sdist)
+KIND_EDITABLE: Final = "editable"  # -e <path or VCS URL>
+KIND_OPTION: Final = "option"  # pip option line (--extra-index-url ...), no package
+KIND_UNPARSED: Final = "unparsed"  # anything else
 
-# Install sources of the packages DataFrame (install_source column)
-SOURCE_PYPI = "pypi"  # 'name==version' in pip freeze
-SOURCE_LOCAL = "local"  # 'name @ file:///...'
-SOURCE_URL = "url"  # 'name @ https://...'
-SOURCE_EDITABLE = "editable"  # '-e ...'
-SOURCE_OTHER = "other"  # R lists and unexpected lines, parsed best effort
+# Install sources of the packages DataFrame (install_source column), checked against InstallSource
+InstallSource = Literal["pypi", "local", "url", "editable", "other"]
+SOURCE_PYPI: Final = "pypi"  # 'name==version' in pip freeze
+SOURCE_LOCAL: Final = "local"  # 'name @ file:///...'
+SOURCE_URL: Final = "url"  # 'name @ https://...'
+SOURCE_EDITABLE: Final = "editable"  # '-e ...'
+SOURCE_OTHER: Final = "other"  # R lists and unexpected lines, parsed best effort
 
 # Grantee types of the permissions DataFrame
 GRANTEE_OWNER = "owner"  # env owner: implicitly holds every right
@@ -218,7 +228,7 @@ class RequestedLine(TypedDict):
     specifier: str  # '==1.0', '>=1,<2', '@ <url>' or ''
     pinned_version: str | None  # X for an exact pin '==X', else None
     marker: str  # environment marker after ';', or ''
-    kind: str  # one of the KIND_* constants
+    kind: LineKind  # one of the KIND_* constants
     raw_line: str  # the line as requested, shown in requested_spec
 
 
@@ -228,7 +238,7 @@ class InstalledLine(TypedDict):
     package: str | None
     package_normalized: str | None
     version: str | None  # None for editable, local and URL installs
-    source: str  # one of the SOURCE_* constants
+    source: InstallSource  # one of the SOURCE_* constants
     raw_line: str
 
 
@@ -302,11 +312,15 @@ def parse_requested_line(line: str) -> RequestedLine:
         parsed["kind"] = KIND_URL
 
     if parsed["kind"] in (KIND_EDITABLE, KIND_URL):
-        egg_match = EGG_PATTERN.search(line)
+        url_and_marker = URL_MARKER_PATTERN.split(line, maxsplit=1)
+        url = url_and_marker[0]
+        if len(url_and_marker) == 2:
+            parsed["marker"] = url_and_marker[1].strip()
+        egg_match = EGG_PATTERN.search(url)
         if egg_match:
             url_package = egg_match.group("name")
         else:
-            url_package = name_from_archive_url(line)
+            url_package = name_from_archive_url(url)
         if url_package:
             parsed["package"] = url_package
             parsed["package_normalized"] = normalize_package_name(url_package)
@@ -417,10 +431,31 @@ def same_version_without_packaging(pinned: str, installed: str) -> bool:
     return pinned_numbers == installed_numbers
 
 
+def release_prefix_matches(prefix: str, installed: str) -> bool | None:
+    """Whether '1.0' is the start of '1.0.5' (or of '1', read as 1.0); None when either is not plain numbers."""
+    if not RELEASE_PATTERN.match(prefix) or not RELEASE_PATTERN.match(installed):
+        return None
+    prefix_numbers = [int(part) for part in prefix.split(".")]
+    installed_numbers = [int(part) for part in installed.split(".")]
+    while len(installed_numbers) < len(prefix_numbers):
+        installed_numbers.append(0)
+    return installed_numbers[: len(prefix_numbers)] == prefix_numbers
+
+
+def allows_without_packaging(specifier: str, version: str) -> bool | None:
+    """Specifier check when 'packaging' is missing: an exact pin '==X' or a prefix '==X.*' alone, else None."""
+    pinned = exact_pin_version(specifier)
+    if pinned is not None:
+        return same_version_without_packaging(pinned, version)
+    if specifier.startswith("==") and specifier.endswith(".*") and "," not in specifier:
+        return release_prefix_matches(specifier[len("==") : -len(".*")], version)
+    return None
+
+
 def specifier_allows(specifier: str, version: str) -> bool | None:
     """True/False when the specifier can be evaluated, None when it cannot.
 
-    Uses 'packaging' when available; without it, only exact pins are checked.
+    Uses 'packaging' when available; without it, only exact pins and '==X.*' prefixes are checked.
     """
     if not specifier:
         return True
@@ -430,25 +465,31 @@ def specifier_allows(specifier: str, version: str) -> bool | None:
         from packaging.specifiers import InvalidSpecifier, SpecifierSet
         from packaging.version import InvalidVersion, Version
     except ImportError:
-        pinned = exact_pin_version(specifier)
-        return None if pinned is None else same_version_without_packaging(pinned, version)
+        return allows_without_packaging(specifier, version)
     try:
         return Version(version) in SpecifierSet(specifier)
     except (InvalidSpecifier, InvalidVersion):
         return None
 
 
-def marker_applies(marker: str, python_interpreter: Any) -> bool | None:
+def env_python_version(python_interpreter: Any) -> str | None:
+    """'3.10' for the interpreter PYTHON310; None for any other value (custom interpreter, missing)."""
+    interpreter_match = INTERPRETER_PATTERN.match(str(python_interpreter or ""))
+    if interpreter_match is None:
+        return None
+    return f"{interpreter_match.group('major')}.{interpreter_match.group('minor')}"
+
+
+def marker_applies(marker: str, python_version: str | None) -> bool | None:
     """Whether a requirement's environment marker holds for the code env; None when it cannot be told.
 
-    The env's Python version comes from its interpreter (PYTHON310 -> 3.10) and the platform is Linux.
-    None without 'packaging', for an interpreter that is not PYTHONxy, or for a marker on python_full_version
-    (DSS only records the minor version).
+    python_version is the env's ('3.10', see env_python_version) and the platform is Linux.
+    None without 'packaging', without python_version, or for a marker on a variable DSS does not record
+    (NODE_ONLY_MARKER_PATTERN): the values of the machine running this module would be a guess.
     """
     if not marker:
         return True
-    interpreter_match = INTERPRETER_PATTERN.match(str(python_interpreter or ""))
-    if interpreter_match is None or "python_full_version" in marker:
+    if python_version is None or NODE_ONLY_MARKER_PATTERN.search(marker):
         return None
     try:
         from packaging.markers import InvalidMarker, Marker, UndefinedComparison, UndefinedEnvironmentName
@@ -456,7 +497,7 @@ def marker_applies(marker: str, python_interpreter: Any) -> bool | None:
         return None
 
     environment = dict(LINUX_MARKER_ENVIRONMENT)
-    environment["python_version"] = f"{interpreter_match.group('major')}.{interpreter_match.group('minor')}"
+    environment["python_version"] = python_version
     try:
         return Marker(marker).evaluate(environment)
     except (InvalidMarker, UndefinedComparison, UndefinedEnvironmentName):
@@ -523,7 +564,17 @@ def read_env_owner(raw_env: Payload) -> Any:
     return first_setting("owner", env_desc, raw_env)
 
 
-def read_grant(permission: Payload) -> Row:
+class Grant(TypedDict):
+    """One decoded DSS permission entry: who, and which rights. Its keys are permissions dataset columns."""
+
+    grantee_type: str  # GRANTEE_GROUP or GRANTEE_USER
+    grantee: Any  # group or user name as DSS returns it
+    can_use: bool
+    can_update: bool
+    can_manage_users: bool
+
+
+def read_grant(permission: Payload) -> Grant:
     """One DSS permission entry ({'group' or 'user', 'use', 'update', 'manageUsers'}) as grantee and rights."""
     if permission.get("group"):
         grantee_type = GRANTEE_GROUP
@@ -682,41 +733,42 @@ def compute_status(
     requested_lines: list[RequestedLine],
     installed: InstalledLine | None,
     has_installed_list: bool,
-    python_interpreter: Any,
+    python_version: str | None,
 ) -> str:
     """Status of one code env x package row (see the STATUS_* constants).
 
     Requested lines whose environment marker is false for this env are left out; when that leaves none,
-    the status is NOT_APPLICABLE.
+    the status is NOT_APPLICABLE. A line whose marker cannot be evaluated may or may not apply, so it can
+    never prove a package missing or out of spec: it gives UNCHECKED instead.
     """
     if not requested_lines:
         return STATUS_NOT_REQUESTED
 
-    applicable_lines = []
-    marker_unknown = False
+    applicable_lines = []  # (requested line, True when it surely applies, False when its marker is unknown)
     for requested in requested_lines:
-        applies = marker_applies(requested["marker"], python_interpreter)
+        applies = marker_applies(requested["marker"], python_version)
         if applies is False:
             continue
-        if applies is None:
-            marker_unknown = True
-        applicable_lines.append(requested)
+        applicable_lines.append((requested, applies is True))
     if not applicable_lines:
         return STATUS_NOT_APPLICABLE
 
+    surely_requested = any(surely_applies for _requested, surely_applies in applicable_lines)
     if installed is None:
         if not has_installed_list:
             return STATUS_NO_INSTALLED_LIST
-        # Not installed may be right when a marker could not be evaluated
-        return STATUS_UNCHECKED if marker_unknown else STATUS_NOT_INSTALLED
+        return STATUS_NOT_INSTALLED if surely_requested else STATUS_UNCHECKED
     if installed["version"] is None:
         return STATUS_UNCHECKED
 
     verdicts = []
-    for requested in applicable_lines:
+    for requested, surely_applies in applicable_lines:
         if requested["kind"] != KIND_REQUIREMENT:
             return STATUS_UNCHECKED
-        verdicts.append(specifier_allows(requested["specifier"], installed["version"]))
+        allowed = specifier_allows(requested["specifier"], installed["version"])
+        if allowed is False and not surely_applies:
+            allowed = None  # out of spec only if the line applies, which cannot be told
+        verdicts.append(allowed)
     if False in verdicts:
         return STATUS_OUT_OF_SPEC
     if None in verdicts:
@@ -729,6 +781,7 @@ def build_package_rows(config_row: Row, version_block: Payload) -> list[Row]:
     requested = requested_by_package(version_block)
     installed = installed_by_package(version_block)
     has_installed_list = bool(installed)
+    python_version = env_python_version(config_row["python_interpreter"])  # to evaluate environment markers
 
     rows = []
     for package in sorted(set(requested) | set(installed)):
@@ -772,21 +825,24 @@ def build_package_rows(config_row: Row, version_block: Payload) -> list[Row]:
                 "is_installed": installed_package is not None,
                 "installed_version": installed_version,
                 "install_source": install_source,
-                "status": compute_status(
-                    requested_lines, installed_package, has_installed_list, config_row["python_interpreter"]
-                ),
+                "status": compute_status(requested_lines, installed_package, has_installed_list, python_version),
             }
         )
     return rows
 
 
+def describe_error(error: BaseException) -> str:
+    """'<ExceptionType>: <message>', so a parser bug (KeyError...) can be told apart from a DSS error."""
+    return f"{type(error).__name__}: {error}"
+
+
 def error_row(node_label: str, env_lang: str | None, env_name: str | None, error: BaseException | str) -> Row:
     """One row of the errors DataFrame; env_lang and env_name are None when a whole node failed.
 
-    An exception is written as '<ExceptionType>: <message>', so a parser bug can be told apart from a DSS error.
+    An exception is written by describe_error, a message as it is.
     """
     if isinstance(error, BaseException):
-        message = f"{type(error).__name__}: {error}"
+        message = describe_error(error)
     else:
         message = error
     return {"node": node_label, "env_lang": env_lang, "env_name": env_name, "error": message[:500]}
@@ -893,6 +949,17 @@ def error_frames(node_label: str, error: BaseException | str) -> CodeEnvFrames:
     return CodeEnvFrames.from_rows(rows)
 
 
+def read_env_rows(client: Any, node_label: str, summary: Payload, include_raw_desc: bool) -> InventoryRows:
+    """Read one code env (named by its list_code_envs() entry) and build all its rows.
+
+    Raises whatever the DSS client or the row builders raise: the callers decide the failure scope.
+    """
+    raw_env = client.get_code_env(summary.get("envLang"), summary.get("envName")).get_settings().get_raw()
+    rows = InventoryRows()
+    rows.add_code_env(node_label, summary, raw_env, include_raw_desc)
+    return rows
+
+
 def get_code_env_frames(
     client: Any,
     env_name: str,
@@ -907,13 +974,11 @@ def get_code_env_frames(
     """
     # No list_code_envs() entry when reading one env by name: the row builders need only these two fields
     summary = {"envLang": env_lang, "envName": env_name}
-    rows = InventoryRows()
     try:
-        raw_env = client.get_code_env(env_lang, env_name).get_settings().get_raw()
-        rows.add_code_env(node_label, summary, raw_env, include_raw_desc)
+        rows = read_env_rows(client, node_label, summary, include_raw_desc)
     except Exception as error:  # re-raised with the node and env named, chained to the cause
         raise CodeEnvReadError(
-            f"Node '{node_label}', {env_lang} code env '{env_name}': {type(error).__name__}: {error}"
+            f"Node '{node_label}', {env_lang} code env '{env_name}': {describe_error(error)}"
         ) from error
     return CodeEnvFrames.from_rows(rows)
 
@@ -923,7 +988,7 @@ def list_code_env_summaries(
     languages: Iterable[str] = DEFAULT_LANGUAGES,
     name_pattern: str | None = None,
     node_label: str = DEFAULT_NODE_LABEL,
-) -> list[Row]:
+) -> list[Payload]:
     """Code envs of the given languages, optionally filtered by a regex on the name.
 
     Raises:
@@ -936,7 +1001,7 @@ def list_code_env_summaries(
     try:
         all_summaries = client.list_code_envs()
     except Exception as error:  # any failure to list the envs means the node cannot be read
-        raise NodeReadError(f"Node '{node_label}': cannot list code envs ({type(error).__name__}: {error})") from error
+        raise NodeReadError(f"Node '{node_label}': cannot list code envs ({describe_error(error)})") from error
 
     summaries = []
     for summary in all_summaries:
@@ -971,10 +1036,8 @@ def get_all_code_env_frames(
         env_name = summary.get("envName")
         logger.info("[%d/%d] %s %s", index, len(summaries), env_lang, env_name)
         # Rows of one env are collected apart and kept only if the whole env was read and parsed.
-        env_rows = InventoryRows()
         try:
-            raw_env = client.get_code_env(env_lang, env_name).get_settings().get_raw()
-            env_rows.add_code_env(node_label, summary, raw_env, include_raw_desc)
+            env_rows = read_env_rows(client, node_label, summary, include_raw_desc)
         except Exception as error:  # noqa: BLE001 - an env that cannot be read or parsed is an error row (ADR 0001)
             rows.errors.append(error_row(node_label, env_lang, env_name, error))
             continue
@@ -996,6 +1059,7 @@ def get_all_code_env_frames(
 # ---------------------------------------------------------------------------
 
 NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
+NODE_KEYS = ("label", "url", "secret")  # the keys of one node entry
 NODE_LIST_EXAMPLE = (
     '[{"label": "design-dev", "url": null, "secret": null}, '
     '{"label": "automation-dev", "url": "https://automation-dev:11200", "secret": "DSS_KEY_AUTOMATION_DEV"}]'
@@ -1017,18 +1081,43 @@ class NodeSpec:
     secret: str | None = None
 
 
+def optional_text(entry: Payload, key: str, label: str) -> str | None:
+    """entry[key] as a string, None when it is missing, null or empty; NodeListError for any other type."""
+    value = entry.get(key)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise NodeListError(f"Node '{label}': \"{key}\" must be a string or null, got {value!r}")
+    return value
+
+
 def read_node_spec(entry: Any, position: int) -> NodeSpec:
-    """One entry of the node list as a NodeSpec; NodeListError naming the entry when it is invalid."""
+    """One entry of the node list as a NodeSpec; NodeListError naming the entry when it is invalid.
+
+    Strict on purpose: a misspelt key or a secret without a url would otherwise read the node running the
+    recipe under a remote node's label, and the job would succeed.
+    """
     if not isinstance(entry, dict):
         raise NodeListError(f"{NODE_LIST_VARIABLE}[{position}] must be an object, got {entry!r}")
     label = entry.get("label")
-    url = entry.get("url")
-    secret = entry.get("secret")
     if not isinstance(label, str) or not label:
         raise NodeListError(f'{NODE_LIST_VARIABLE}[{position}] needs a non-empty "label": {entry!r}')
-    if url and not secret:
+    unknown_keys = sorted(set(entry) - set(NODE_KEYS))
+    if unknown_keys:
+        raise NodeListError(f"Node '{label}': unknown keys {unknown_keys}, expected {list(NODE_KEYS)}")
+
+    url = optional_text(entry, "url", label)
+    secret = optional_text(entry, "secret", label)
+    if url is None and secret is not None:
+        raise NodeListError(
+            f'Node \'{label}\' has a "secret" but no "url": give its url, or null for both on the node running '
+            "the recipe"
+        )
+    if url is not None and secret is None:
         raise NodeListError(f"Node '{label}' has a url but no \"secret\": name the user secret that holds its API key")
-    return NodeSpec(label=label, url=url or None, secret=secret or None)
+    if url is not None and not url.startswith(("http://", "https://")):
+        raise NodeListError(f"Node '{label}': \"url\" must start with http:// or https://, got {url!r}")
+    return NodeSpec(label=label, url=url, secret=secret)
 
 
 def read_node_list(project_variables: Payload) -> list[NodeSpec]:
@@ -1051,8 +1140,13 @@ def read_node_list(project_variables: Payload) -> list[NodeSpec]:
     if not isinstance(entries, list) or not entries:
         raise NodeListError(f"{NODE_LIST_VARIABLE} must be a list of nodes, for example: {NODE_LIST_EXAMPLE}")
     nodes = []
+    labels_seen = set()
     for position, entry in enumerate(entries):
-        nodes.append(read_node_spec(entry, position))
+        node = read_node_spec(entry, position)
+        if node.label in labels_seen:
+            raise NodeListError(f"Node '{node.label}' is listed twice in {NODE_LIST_VARIABLE}: labels must be unique")
+        labels_seen.add(node.label)
+        nodes.append(node)
     return nodes
 
 

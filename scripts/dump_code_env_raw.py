@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -42,9 +43,10 @@ def main() -> int:
     """Dump one code env (--env) or every env of a language (--all) as JSON files.
 
     Returns:
-        The process exit code: 0 on success, 1 when the node's env list cannot be read,
+        The process exit code: 0 on success, 1 when the node's env list or any env cannot be read,
         2 when the environment or the arguments are incomplete.
     """
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--node-label", required=True, help="short node name, used in the output folder")
     parser.add_argument("--env", default=None, help="one code env name")
@@ -81,11 +83,20 @@ def main() -> int:
         if arguments.limit:
             env_names = env_names[: arguments.limit]
 
+    failed_count = 0
     for env_name in env_names:
         try:
             print(dump_one(client, arguments.lang, env_name, output_dir))
-        except Exception as error:  # noqa: BLE001 - keep dumping the others
-            print(f"{env_name}: {error}", file=sys.stderr)
+        except Exception as error:  # noqa: BLE001 - keep dumping the others, report the failure below
+            failed_count += 1
+            print(
+                f"Node '{arguments.node_label}' ({dss_url}), {arguments.lang} code env '{env_name}': "
+                f"{type(error).__name__}: {error}",
+                file=sys.stderr,
+            )
+    if failed_count:
+        print(f"{failed_count} of {len(env_names)} code envs could not be dumped", file=sys.stderr)
+        return 1
     return 0
 
 

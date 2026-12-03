@@ -10,4 +10,4 @@ from fakes import FakeClient
 
 @pytest.fixture
 def frames() -> cei.CodeEnvFrames:
-    return cei.get_all_code_env_frames(FakeClient(), node_label="design-test", verbose=False)
+    return cei.get_all_code_env_frames(FakeClient(), node_label="design-test")

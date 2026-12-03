@@ -6,6 +6,9 @@ Run with `uv run pytest`. Fakes live in tests/fakes.py, the `frames` fixture in 
 from __future__ import annotations
 
 import io
+import logging
+import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +37,114 @@ def read_csv_bytes(data: bytes) -> pd.DataFrame:
     return pd.read_csv(io.BytesIO(data), sep=";", encoding="utf-8-sig")
 
 
+def probe_packages(
+    spec: str = "",
+    installed: str = "",
+    conda_spec: str | None = None,
+    interpreter: str | None = "PYTHON310",
+) -> pd.DataFrame:
+    """The packages DataFrame of a fake Design env 'probe' built from the given lists."""
+    client = FakeClient()
+    raw: dict[str, Any] = {
+        "desc": {"pythonInterpreter": interpreter},
+        "specPackageList": spec,
+        "actualPackageList": installed,
+    }
+    if conda_spec is not None:
+        raw["specCondaEnvironment"] = conda_spec
+    client.envs[("PYTHON", "probe")] = raw
+    return cei.get_code_env_frames(client, "probe").packages
+
+
+def probe_row(package: str, **lists: Any) -> dict[str, Any]:
+    """The packages row of one package in the fake env built by probe_packages(**lists)."""
+    return one_row(probe_packages(**lists), "probe", package)
+
+
+# --- requested vs installed: edge cases -------------------------------------
+
+
+def test_tab_before_inline_comment() -> None:
+    row = probe_row("pandas", spec="pandas==2.2.3\t# core", installed="pandas==2.2.3")
+    assert row["requested_spec"] == "pandas==2.2.3"
+    assert row["status"] == cei.STATUS_OK
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://files.example/wheels/my_pkg-1.0-py3-none-any.whl",
+        "https://files.example/sdist/my-pkg-1.0.tar.gz#sha256=abc123",
+    ],
+)
+def test_requested_archive_url_matches_by_file_name(url: str) -> None:
+    row = probe_row("my-pkg", spec=url, installed=f"my-pkg @ {url}")
+    assert row["is_requested"]
+    assert row["status"] == cei.STATUS_UNCHECKED
+
+
+WINDOWS_ONLY = "pywin32==306 ; sys_platform == 'win32'"
+BEFORE_PY311 = "tomli==2.0.1 ; python_version < '3.11'"
+
+
+@pytest.mark.parametrize(
+    ("package", "spec", "installed", "interpreter", "status"),
+    [
+        ("pywin32", WINDOWS_ONLY, "pandas==2.2.3", "PYTHON310", "NOT_APPLICABLE"),  # DSS nodes run Linux
+        ("tomli", BEFORE_PY311, "tomli==2.0.1", "PYTHON310", cei.STATUS_OK),
+        ("tomli", BEFORE_PY311, "pandas==2.2.3", "PYTHON311", "NOT_APPLICABLE"),
+        ("tomli", BEFORE_PY311, "pandas==2.2.3", "CUSTOM", cei.STATUS_UNCHECKED),  # env Python unknown
+    ],
+)
+def test_markers_are_evaluated_for_the_env_python(
+    package: str, spec: str, installed: str, interpreter: str, status: str
+) -> None:
+    assert probe_row(package, spec=spec, installed=installed, interpreter=interpreter)["status"] == status
+
+
+def test_requested_issues_leave_out_markers_that_do_not_apply() -> None:
+    packages = probe_packages(spec=f"{WINDOWS_ONLY}\nmissing-lib==1.0", installed="pandas==2.2.3")
+    assert list(cei.requested_issues(packages)["package"]) == ["missing-lib"]
+
+
+def hide_packaging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every 'import packaging...' fail, as in a DSS code env without the package."""
+    for module_name in ("packaging", "packaging.specifiers", "packaging.version", "packaging.markers"):
+        monkeypatch.setitem(sys.modules, module_name, None)
+
+
+@pytest.mark.parametrize(
+    ("spec", "installed", "status"),
+    [
+        ("foo==1.0", "foo==1.0.0", cei.STATUS_OK),  # same release, written differently
+        ("foo==1.0", "foo==1.0.1", cei.STATUS_OUT_OF_SPEC),
+        ("foo>=1.0", "foo==1.0.1", cei.STATUS_UNCHECKED),  # ranges need packaging
+        ("foo==1.0 ; sys_platform == 'win32'", "bar==1.0", cei.STATUS_UNCHECKED),  # markers need packaging
+    ],
+)
+def test_without_packaging_exact_pins_compare_releases(
+    monkeypatch: pytest.MonkeyPatch, spec: str, installed: str, status: str
+) -> None:
+    hide_packaging(monkeypatch)
+    assert probe_row("foo", spec=spec, installed=installed)["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("conda_line", "status"),
+    [
+        ("numpy=1.26", cei.STATUS_OK),  # single '=' in conda: any 1.26.x
+        ("numpy=1.26.4", cei.STATUS_OK),
+        ("numpy=1.25", cei.STATUS_OUT_OF_SPEC),
+        ("conda-forge::numpy=1.26.4", cei.STATUS_OK),  # channel prefix
+        ("numpy=1.26.4=py310h5f9d8c6_0", cei.STATUS_OK),  # name=version=build
+    ],
+)
+def test_conda_spec_semantics(conda_line: str, status: str) -> None:
+    packages = probe_packages(conda_spec=conda_line, installed="numpy==1.26.4")
+    assert list(packages["package"]) == ["numpy"]
+    assert one_row(packages, "probe", "numpy")["status"] == status
+
+
 # --- parsing ---------------------------------------------------------------
 
 
@@ -48,7 +159,8 @@ def read_csv_bytes(data: bytes) -> pd.DataFrame:
         ("mylib @ git+https://gitlab.example/mylib.git", "mylib", "url", None),
         ("-e git+https://gitlab.example/mylib.git#egg=mylib", "mylib", "editable", None),
         ("--extra-index-url https://nexus.example/simple", None, "option", None),
-        ("https://files.example/pkg-1.0-py3-none-any.whl", None, "url", None),
+        ("https://files.example/pkg-1.0-py3-none-any.whl", "pkg", "url", None),
+        ("git+https://gitlab.example/mylib.git", None, "url", None),
     ],
 )
 def test_parse_requested_line(line: str, package: str | None, kind: str, pinned: str | None) -> None:
@@ -81,7 +193,7 @@ def test_clean_lines_drops_comments_and_blanks() -> None:
 
 
 def test_conda_to_pip_line() -> None:
-    assert cei.conda_to_pip_line("numpy=1.26.4") == "numpy==1.26.4"
+    assert cei.conda_to_pip_line("numpy=1.26.4") == "numpy==1.26.4.*"
     assert cei.conda_to_pip_line("numpy>=1.2") == "numpy>=1.2"
 
 
@@ -110,9 +222,19 @@ def test_single_code_env_default_node_label() -> None:
     assert list(frames.configs["version_id"]) == ["20261127"]
 
 
-def test_single_code_env_raises_on_error() -> None:
-    with pytest.raises(PermissionError):
-        cei.get_code_env_frames(FakeClient(), "forbidden_env")
+def test_single_code_env_raises_read_error_with_context() -> None:
+    with pytest.raises(cei.CodeEnvReadError, match=r"design-test.*PYTHON.*forbidden_env") as caught:
+        cei.get_code_env_frames(FakeClient(), "forbidden_env", node_label="design-test")
+    assert isinstance(caught.value, cei.CodeEnvInventoryError)
+    assert isinstance(caught.value.__cause__, PermissionError)
+
+
+def test_single_code_env_raises_read_error_on_unexpected_shape() -> None:
+    client = FakeClient()
+    client.envs[("PYTHON", "odd_env")] = {"specPackageList": ["tqdm"]}
+    with pytest.raises(cei.CodeEnvReadError, match="odd_env") as caught:
+        cei.get_code_env_frames(client, "odd_env")
+    assert isinstance(caught.value.__cause__, AttributeError)
 
 
 # --- all code envs ---------------------------------------------------------
@@ -137,7 +259,7 @@ def test_columns_follow_dataset_definitions(frames: cei.CodeEnvFrames) -> None:
 
 
 def test_raw_desc_is_an_extra_last_column() -> None:
-    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", include_raw_desc=True, verbose=False)
+    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", include_raw_desc=True)
     assert list(frames.configs.columns) == [*cei.CONFIG_COLUMNS, "raw_desc_json"]
 
 
@@ -146,18 +268,75 @@ def test_r_envs_excluded_by_default(frames: cei.CodeEnvFrames) -> None:
 
 
 def test_r_envs_included_on_request() -> None:
-    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", languages=["PYTHON", "R"], verbose=False)
+    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", languages=["PYTHON", "R"])
     assert one_row(frames.packages, "r_env", "dplyr")["installed_version"] == "1.1.4"
 
 
 def test_name_pattern_filter() -> None:
-    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_", verbose=False)
+    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_")
     assert set(frames.configs["env_name"]) == {"auto_single", "auto_versioned"}
 
 
 def test_errors_do_not_stop_the_run(frames: cei.CodeEnvFrames) -> None:
     assert list(frames.errors["env_name"]) == ["forbidden_env"]
     assert "403" in frames.errors.iloc[0]["error"]
+
+
+def test_progress_goes_to_the_logger(caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> None:
+    with caplog.at_level(logging.INFO, logger="codeenv_inventory"):
+        cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_")
+    assert [record.getMessage() for record in caplog.records] == [
+        "[1/2] PYTHON auto_versioned",
+        "[2/2] PYTHON auto_single",
+        "design-test: 3 envs/versions, 5 package rows, 1 permission rows, 0 errors",
+    ]
+    assert capsys.readouterr().out == ""
+
+
+def test_unreadable_node_raises_node_read_error() -> None:
+    client = FakeClient()
+    client.list_error = ConnectionError("Max retries exceeded")
+    with pytest.raises(cei.NodeReadError, match="automation-prod") as caught:
+        cei.get_all_code_env_frames(client, "automation-prod")
+    assert isinstance(caught.value, cei.CodeEnvInventoryError)
+    assert isinstance(caught.value.__cause__, ConnectionError)
+
+
+def test_invalid_name_pattern_is_not_a_node_error() -> None:
+    with pytest.raises(re.error):
+        cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="auto_(")
+
+
+UNEXPECTED_SHAPES = {
+    "version_is_a_string": {
+        "deploymentMode": "AUTOMATION_VERSIONED",
+        "owner": "admin",
+        "versions": [{"versionId": "v1", "specPackageList": "tqdm", "actualPackageList": "tqdm==4.67.1"}, "v2"],
+    },
+    "package_list_is_a_list": {"desc": {"owner": "admin"}, "specPackageList": ["tqdm"], "actualPackageList": ""},
+    "container_confs_are_objects": {"desc": {"owner": "admin", "containerConfs": [{"name": "k8s-small"}]}},
+}
+
+
+@pytest.mark.parametrize(
+    ("shape", "error_type"),
+    [
+        ("version_is_a_string", "AttributeError"),
+        ("package_list_is_a_list", "AttributeError"),
+        ("container_confs_are_objects", "TypeError"),
+    ],
+)
+def test_unparseable_env_becomes_one_error_row(shape: str, error_type: str) -> None:
+    client = FakeClient()
+    client.envs[("PYTHON", "odd_env")] = UNEXPECTED_SHAPES[shape]
+    frames = cei.get_all_code_env_frames(client, "design-test")
+
+    odd_errors = frames.errors[frames.errors["env_name"] == "odd_env"]
+    assert len(odd_errors) == 1
+    assert odd_errors.iloc[0]["error"].startswith(error_type)
+    for table in (frames.packages, frames.configs, frames.permissions):
+        assert "odd_env" not in set(table["env_name"])
+    assert "legacy_py39" in set(frames.configs["env_name"])
 
 
 def test_config_row_content(frames: cei.CodeEnvFrames) -> None:
@@ -264,12 +443,60 @@ def test_permissions_env_without_grants_has_no_rows(frames: cei.CodeEnvFrames) -
     assert "forbidden_env" not in set(frames.permissions["env_name"])
 
 
+# --- node list (recipe project variable) -----------------------------------
+
+
+def node_variables(nodes: Any) -> dict[str, Any]:
+    """project.get_variables() output holding the node list as a standard variable."""
+    return {"standard": {"codeenv_inventory_nodes": nodes}, "local": {}}
+
+
+def test_read_node_list() -> None:
+    nodes = cei.read_node_list(
+        node_variables(
+            [
+                {"label": "design-dev", "url": None, "secret": None},
+                {"label": "automation-dev", "url": "https://automation-dev.example:11200", "secret": "DSS_KEY_AUTO"},
+            ]
+        )
+    )
+    assert nodes == [
+        cei.NodeSpec("design-dev"),
+        cei.NodeSpec("automation-dev", "https://automation-dev.example:11200", "DSS_KEY_AUTO"),
+    ]
+
+
+def test_local_node_list_overrides_standard() -> None:
+    variables = node_variables([{"label": "design-dev"}])
+    variables["local"]["codeenv_inventory_nodes"] = [{"label": "design-test"}]
+    assert cei.read_node_list(variables) == [cei.NodeSpec("design-test")]
+
+
+def test_missing_node_list_says_what_to_add() -> None:
+    with pytest.raises(cei.NodeListError, match=r"codeenv_inventory_nodes.*\"label\"") as caught:
+        cei.read_node_list({"standard": {}, "local": {}})
+    assert isinstance(caught.value, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("nodes", "message"),
+    [
+        ("design-dev", "must be a list"),
+        ([{"url": None}], "label"),
+        ([{"label": "automation-dev", "url": "https://automation-dev.example:11200"}], "automation-dev.*secret"),
+    ],
+)
+def test_invalid_node_list_is_rejected(nodes: Any, message: str) -> None:
+    with pytest.raises(cei.NodeListError, match=message):
+        cei.read_node_list(node_variables(nodes))
+
+
 # --- merging nodes and empty results --------------------------------------
 
 
 def test_concat_two_nodes_and_a_failed_node() -> None:
-    design = cei.get_all_code_env_frames(FakeClient(), "design", verbose=False)
-    automation = cei.get_all_code_env_frames(FakeClient(), "automation", verbose=False)
+    design = cei.get_all_code_env_frames(FakeClient(), "design")
+    automation = cei.get_all_code_env_frames(FakeClient(), "automation")
     failed = cei.error_frames("prod", ConnectionError("node unreachable"))
     merged = cei.CodeEnvFrames.concat([design, automation, failed])
 
@@ -277,13 +504,13 @@ def test_concat_two_nodes_and_a_failed_node() -> None:
     assert len(merged.packages) == 2 * len(design.packages)
     prod_error = merged.errors[merged.errors["node"] == "prod"].iloc[0]
     assert prod_error["env_name"] is None
-    assert prod_error["error"] == "node unreachable"
+    assert prod_error["error"] == "ConnectionError: node unreachable"
     for table_name, frame in merged.as_dict().items():
         assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
 
 
 def test_empty_result_keeps_every_schema() -> None:
-    empty = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^nothing$", verbose=False)
+    empty = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^nothing$")
     for table_name, frame in empty.as_dict().items():
         assert frame.empty
         assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
@@ -398,13 +625,15 @@ def test_write_excel_to_managed_folder(frames: cei.CodeEnvFrames) -> None:
 
 
 def test_unknown_destination_is_rejected(frames: cei.CodeEnvFrames) -> None:
-    with pytest.raises(TypeError, match=r"dataiku\.Folder"):
+    with pytest.raises(TypeError, match=r"dataiku\.Folder") as caught:
         cei.write_csv_files(frames, object())
+    assert isinstance(caught.value, cei.CodeEnvInventoryError)
 
 
 def test_write_dss_datasets_rejects_views(frames: cei.CodeEnvFrames) -> None:
-    with pytest.raises(ValueError, match="Not a dataset table"):
+    with pytest.raises(ValueError, match="Not a dataset table") as caught:
         cei.write_dss_datasets(frames, {"matrix": "codeenv_matrix"})
+    assert isinstance(caught.value, cei.CodeEnvInventoryError)
 
 
 @pytest.mark.parametrize(

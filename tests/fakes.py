@@ -53,6 +53,8 @@ class FakeClient:
     """Mimics list_code_envs() and get_code_env(lang, name).get_settings().get_raw()."""
 
     def __init__(self) -> None:
+        # Set to an exception to make list_code_envs() fail, as when the node is down or the key is wrong.
+        self.list_error: Exception | None = None
         self.envs: dict[tuple[str, str], dict[str, Any] | None] = {
             ("PYTHON", "cdp-std-py310-2026q4"): {
                 "deploymentMode": "DESIGN_MANAGED",
@@ -128,6 +130,8 @@ class FakeClient:
         }
 
     def list_code_envs(self) -> list[dict[str, Any]]:
+        if self.list_error is not None:
+            raise self.list_error
         summaries = []
         for (lang, name), raw in self.envs.items():
             summaries.append({"envLang": lang, "envName": name, "deploymentMode": (raw or {}).get("deploymentMode")})

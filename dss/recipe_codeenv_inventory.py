@@ -4,12 +4,22 @@ Setup
     1. Put codeenv_inventory.py in the project library (Libraries > lib/python/).
     2. Create a Python recipe with no input and 4 dataset outputs:
        codeenv_packages, codeenv_configs, codeenv_permissions, codeenv_errors.
-    3. Run it as a user (or a scenario "Run as" user) who is admin or has
-       "Manage all code envs" on every node listed below.
+    3. List the nodes to read in the project variable codeenv_inventory_nodes
+       (Project > ... > Variables), url null for the node running this recipe:
+       {"codeenv_inventory_nodes": [
+           {"label": "design-dev", "url": null, "secret": null},
+           {"label": "automation-dev", "url": "https://automation-dev:11200", "secret": "DSS_KEY_AUTOMATION_DEV"}
+       ]}
     4. For remote nodes, store each node's API key as a user secret
-       (Profile > Credentials > Other credentials) under the name given in NODES.
-    5. Optional: add a managed folder output and set REPORT_FOLDER to its name or id
+       (Profile > Credentials > Other credentials) under the name given in "secret".
+    5. Run it as a user (or a scenario "Run as" user) who is admin or has
+       "Manage all code envs" on every listed node.
+    6. Optional: add a managed folder output and set REPORT_FOLDER to its name or id
        to also get an Excel workbook and CSV files, one sub-folder per run date.
+
+Failures (docs/adr/0001): a node that cannot be read, or a code env that cannot be read or parsed,
+becomes a row in codeenv_errors and the job goes on. A missing or invalid node list, or a missing
+user secret, fails the job before anything is read.
 
 codeenv_packages: one row per node x code env (x version) x package, with requested_spec,
 installed_version and status. Pivot it with a Pivot recipe
@@ -20,6 +30,7 @@ with can_use / can_update / can_manage_users.
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Any
 
@@ -28,12 +39,8 @@ import dataikuapi
 
 import codeenv_inventory as cei
 
-# label, URL (None = the node this recipe runs on), user secret holding the API key
-NODES = [
-    ("design-dev", None, None),
-    # ("automation-dev", "https://automation-dev.example:11200", "DSS_KEY_AUTOMATION_DEV"),
-    # ("design-prod", "https://design-prod.example:11200", "DSS_KEY_DESIGN_PROD"),
-]
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
 
 LANGUAGES = ["PYTHON"]  # add "R" to include R code envs
 
@@ -56,24 +63,34 @@ def read_user_secrets() -> dict[str, str]:
     return secrets
 
 
-def client_for(node_url: str | None, secret_name: str | None, secrets: dict[str, str]) -> Any:
-    """Client for the node this recipe runs on (node_url None), or for a remote node."""
-    if node_url is None:
+def client_for(node: cei.NodeSpec, secrets: dict[str, str]) -> Any:
+    """Client for the node running this recipe (url None), or for a remote node with its key from the secrets."""
+    if node.url is None:
         return dataiku.api_client()
-    if secret_name not in secrets:
-        raise KeyError(f"User secret '{secret_name}' not found (API key for {node_url})")
-    return dataikuapi.DSSClient(node_url, secrets[secret_name])
+    if node.secret not in secrets:
+        raise KeyError(f"User secret '{node.secret}' not found (API key of node '{node.label}', {node.url})")
+    return dataikuapi.DSSClient(node.url, secrets[node.secret])
 
 
-secrets = read_user_secrets() if any(node_url for _, node_url, _ in NODES) else {}
+# Setup: node list and one client per node. Any error here fails the job.
+nodes = cei.read_node_list(dataiku.api_client().get_default_project().get_variables())
+needs_secrets = False
+for node in nodes:
+    if node.url:
+        needs_secrets = True
+secrets = read_user_secrets() if needs_secrets else {}
+clients = []
+for node in nodes:
+    clients.append(client_for(node, secrets))
 
+# Inventory: a node that cannot be read becomes an error row and does not hide the others.
 node_results = []
-for node_label, node_url, secret_name in NODES:
+for node, client in zip(nodes, clients):
     try:
-        client = client_for(node_url, secret_name, secrets)
-        node_results.append(cei.get_all_code_env_frames(client, node_label=node_label, languages=LANGUAGES))
-    except Exception as error:  # noqa: BLE001 - a node that is down must not hide the others (too broad: ADR 0001)
-        node_results.append(cei.error_frames(node_label, error))
+        node_results.append(cei.get_all_code_env_frames(client, node_label=node.label, languages=LANGUAGES))
+    except cei.NodeReadError as error:
+        logger.warning("%s", error)
+        node_results.append(cei.error_frames(node.label, error))
 
 frames = cei.CodeEnvFrames.concat(node_results)
 cei.write_dss_datasets(frames, OUTPUT_DATASETS)

@@ -37,11 +37,11 @@ target-version = "py39"
 extend-exclude = ["claude-setup"]
 
 [tool.ruff.lint]
-# Rule set of claude-setup/dataiku-python-engineer.md section 5, plus BLE: every broad
-# `except Exception` must say why with `# noqa: BLE001 - <reason>` (see docs/adr/0001).
+# Rule set of claude-setup/dataiku-python-engineer.md section 5, plus BLE: a broad
+# `except Exception` that does not re-raise says why with `# noqa: BLE001 - <reason>` (docs/adr/0001).
 select = ["E", "W", "F", "I", "B", "UP", "FA", "SIM", "N", "D", "S", "PTH", "LOG", "G", "RUF", "BLE"]
-# SIM110 rewrites explicit loops into any()/all() one-liners; the house style is linear loops.
-ignore = ["SIM110"]
+# SIM108 and SIM110 rewrite if-blocks and loops into one-liners (ternary, any/all); the house style is linear code.
+ignore = ["SIM108", "SIM110"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

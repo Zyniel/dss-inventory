@@ -22,7 +22,9 @@ Read-only, one API call per code env, no usage lookup.
    Store each remote node's API key as a user secret under the name given in `secret`.
 4. Run it as an admin, or a user with *Manage all code envs* on every listed node.
 5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
-   Excel workbook and CSV files.
+   Excel workbook and CSV files. The CSVs are UTF-8 with `;` separators and, since 2026-12-03, no BOM.
+   To open them in Excel, use the workbook from the same run, or set `CSV_INCLUDE_BOM = True` in the recipe
+   (without a BOM, French Excel garbles accents when a CSV is opened by double-click).
 
 A node or code env that cannot be read (including a node that rejects its API key) becomes a row in
 `codeenv_errors` and the run goes on. A missing or invalid node list (unknown key, `secret` without `url`, `url`

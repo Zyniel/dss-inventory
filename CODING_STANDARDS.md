@@ -43,6 +43,7 @@ the issue asks for it, and then README.md changes with it.
 - Views on `frames.packages`: `find_package`, `package_matrix`, `version_spread`, `requested_issues`.
 - Outputs: `write_dss_datasets(frames, {table: dataset})`, `write_csv_files(frames, destination, ...)`,
   `write_excel(frames, destination, ...)`. A destination is a local path (str / Path) or a `dataiku.Folder`.
+  CSV files are UTF-8 with `;` separators, without a BOM unless `include_bom=True`.
 
 `client` is always passed in: `dataiku.api_client()` inside DSS, or `dataikuapi.DSSClient(url, key)`
 for a remote node. Choosing nodes is the caller's job (ADR 0002): the node list lives in the recipe, not in the

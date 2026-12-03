@@ -37,7 +37,7 @@ All four share the identity columns node, env_lang, env_name (+ version_id where
 
 Optional views built from frames.packages: find_package(), package_matrix(), version_spread(),
 requested_issues(). Outputs: write_dss_datasets(), write_csv_files(), write_excel(), the last two
-to a local directory or a dataiku.Folder.
+to a local directory or a dataiku.Folder. CSV files are UTF-8 without a BOM unless include_bom=True.
 
 Tested against dataiku-api-client 13.2.4 and pandas 2.2. The caller needs "Manage all code envs"
 (or admin) to read every env.
@@ -1222,9 +1222,13 @@ def write_bytes(destination: Destination, relative_path: str, data: bytes) -> st
     return folder_path
 
 
-def frame_to_csv_bytes(frame: pd.DataFrame) -> bytes:
-    """DataFrame to CSV bytes: semicolon separator, UTF-8 with BOM so French Excel opens it cleanly."""
-    return str(frame.to_csv(sep=";", index=False)).encode("utf-8-sig")
+def frame_to_csv_bytes(frame: pd.DataFrame, include_bom: bool = False) -> bytes:
+    """DataFrame to CSV bytes: semicolon separator, UTF-8, with a BOM only when include_bom is True.
+
+    The encoding is applied here because pandas ignores to_csv(encoding=...) when it returns a string.
+    """
+    encoding = "utf-8-sig" if include_bom else "utf-8"
+    return str(frame.to_csv(sep=";", index=False)).encode(encoding)
 
 
 def write_csv_files(
@@ -1233,17 +1237,21 @@ def write_csv_files(
     prefix: str = "codeenv",
     sub_path: str = "",
     include_views: bool = True,
+    include_bom: bool = False,
 ) -> list[str]:
-    """Write each table of report_frames() as '<sub_path>/<prefix>_<table>.csv'.
+    """Write each table of report_frames() as '<sub_path>/<prefix>_<table>.csv', UTF-8 with ';' separators.
 
     destination: local directory (str or Path) or dataiku.Folder.
     sub_path: optional sub-directory, e.g. a run date to keep a history.
+    include_bom: start each file with a UTF-8 BOM, so that French Excel shows accents when the file is opened
+        by double-click. Off by default: readers that decode plain UTF-8 (Python's csv module, shell tools)
+        keep the BOM in the first column name.
     Returns the written locations.
     """
     written = []
     for table_name, frame in report_frames(frames, include_views).items():
         relative_path = join_folder_path(sub_path, f"{prefix}_{table_name}.csv")
-        written.append(write_bytes(destination, relative_path, frame_to_csv_bytes(frame)))
+        written.append(write_bytes(destination, relative_path, frame_to_csv_bytes(frame, include_bom)))
     return written
 
 

@@ -33,8 +33,17 @@ def records(frame: pd.DataFrame, columns: list[str]) -> list[tuple[Any, ...]]:
     return [tuple(record) for record in frame[columns].itertuples(index=False)]
 
 
+UTF8_BOM = b"\xef\xbb\xbf"
+
+
 def read_csv_bytes(data: bytes) -> pd.DataFrame:
+    """CSV bytes as write_csv_files writes them; reads them the same with or without a BOM."""
     return pd.read_csv(io.BytesIO(data), sep=";", encoding="utf-8-sig")
+
+
+def header_line(data: bytes) -> str:
+    """First line of CSV bytes decoded as plain UTF-8, so a BOM shows up as a leading '\\ufeff'."""
+    return data.decode("utf-8").splitlines()[0]
 
 
 def probe_packages(
@@ -585,10 +594,12 @@ ALL_TABLES = ["configs", "errors", "matrix", "packages", "permissions", "request
 def test_write_csv_files_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
     written = cei.write_csv_files(frames, tmp_path, prefix="t")
     assert sorted(Path(path).name for path in written) == [f"t_{table}.csv" for table in ALL_TABLES]
+    for path in written:
+        assert not Path(path).read_bytes().startswith(UTF8_BOM), f"{path} starts with a BOM"
 
-    packages = read_csv_bytes((tmp_path / "t_packages.csv").read_bytes())
-    assert len(packages) == len(frames.packages)
-    assert list(packages.columns) == cei.PACKAGE_COLUMNS
+    packages_csv = (tmp_path / "t_packages.csv").read_bytes()
+    assert header_line(packages_csv) == ";".join(cei.PACKAGE_COLUMNS)
+    assert len(read_csv_bytes(packages_csv)) == len(frames.packages)
 
 
 def test_write_csv_files_to_managed_folder_with_sub_path(frames: cei.CodeEnvFrames) -> None:
@@ -601,20 +612,44 @@ def test_write_csv_files_to_managed_folder_with_sub_path(frames: cei.CodeEnvFram
         "/2026-12-03/codeenv_permissions.csv",
     ]
     permissions_csv = folder.files["/2026-12-03/codeenv_permissions.csv"]
-    assert permissions_csv.startswith(b"\xef\xbb\xbf")  # BOM for Excel
+    assert header_line(permissions_csv) == ";".join(cei.PERMISSION_COLUMNS)  # no BOM by default
     assert len(read_csv_bytes(permissions_csv)) == len(frames.permissions)
 
 
-def test_empty_datasets_are_still_written(tmp_path: Path) -> None:
-    written = cei.write_csv_files(cei.CodeEnvFrames(), tmp_path)
+def test_include_bom_starts_every_file_with_a_bom(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
+    folder = FakeFolder()
+    folder_paths = cei.write_csv_files(frames, folder, include_bom=True)
+    local_paths = cei.write_csv_files(frames, tmp_path, include_bom=True)
+    assert len(folder_paths) == len(local_paths) == len(ALL_TABLES)
+    for folder_path in folder_paths:
+        folder_csv = folder.files[folder_path]
+        assert folder_csv.startswith(UTF8_BOM), f"{folder_path} has no BOM"
+        assert (tmp_path / folder_path.lstrip("/")).read_bytes() == folder_csv  # same bytes in both destinations
+
+    packages_csv = folder.files["/codeenv_packages.csv"]
+    assert header_line(packages_csv) == "﻿" + ";".join(cei.PACKAGE_COLUMNS)
+    assert len(read_csv_bytes(packages_csv)) == len(frames.packages)
+
+
+@pytest.mark.parametrize(("include_bom", "header_start"), [(False, ""), (True, "﻿")])
+def test_empty_datasets_are_still_written(tmp_path: Path, include_bom: bool, header_start: str) -> None:
+    written = cei.write_csv_files(cei.CodeEnvFrames(), tmp_path, include_bom=include_bom)
     assert sorted(Path(path).name for path in written) == [
         "codeenv_configs.csv",
         "codeenv_errors.csv",
         "codeenv_packages.csv",
         "codeenv_permissions.csv",
     ]
-    header = (tmp_path / "codeenv_errors.csv").read_text(encoding="utf-8-sig").strip()
-    assert header == ";".join(cei.ERROR_COLUMNS)
+    header = header_line((tmp_path / "codeenv_errors.csv").read_bytes())
+    assert header == header_start + ";".join(cei.ERROR_COLUMNS)
+
+
+@pytest.mark.parametrize("include_bom", [False, True])
+def test_csv_files_keep_non_ascii_text(tmp_path: Path, include_bom: bool) -> None:
+    message = "Accès refusé au code env « std-py310 »"
+    cei.write_csv_files(cei.error_frames("design-prod", message), tmp_path, include_bom=include_bom)
+    errors = read_csv_bytes((tmp_path / "codeenv_errors.csv").read_bytes())
+    assert list(errors["error"]) == [message]
 
 
 def test_write_excel_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:

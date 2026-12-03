@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--name-pattern", default=None, help="regex filter on env names (all-envs mode)")
     parser.add_argument("--raw-desc", action="store_true", help="add raw_desc_json to the configs DataFrame")
     parser.add_argument("--out-dir", default="output", help="output root directory")
+    parser.add_argument("--csv-bom", action="store_true", help="start the CSV files with a UTF-8 BOM, for Excel")
     arguments = parser.parse_args()
 
     dss_url = os.environ.get("DKU_DSS_URL")
@@ -75,7 +76,10 @@ def main() -> int:
 
     output_dir = Path(arguments.out_dir) / arguments.node_label
     print(cei.write_excel(frames, output_dir, file_name=f"codeenv_{arguments.node_label}.xlsx"))
-    for written_path in cei.write_csv_files(frames, output_dir, prefix=f"codeenv_{arguments.node_label}"):
+    csv_paths = cei.write_csv_files(
+        frames, output_dir, prefix=f"codeenv_{arguments.node_label}", include_bom=arguments.csv_bom
+    )
+    for written_path in csv_paths:
         print(written_path)
 
     print(frames.packages["status"].value_counts().to_string())

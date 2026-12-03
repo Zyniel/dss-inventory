@@ -13,6 +13,8 @@ Setup
        "Manage all code envs" on every listed node.
     6. Optional: add a managed folder output and set REPORT_FOLDER to its name or id
        to also get an Excel workbook and CSV files, one sub-folder per run date.
+       The CSVs are UTF-8 without a BOM; set CSV_INCLUDE_BOM to True if people open them
+       in Excel by double-click (or have them open the workbook instead).
 
 Failures (docs/adr/0001): a node that cannot be read, or a code env that cannot be read or parsed,
 becomes a row in codeenv_errors and the job goes on. A missing or invalid node list, or a missing
@@ -53,6 +55,7 @@ OUTPUT_DATASETS = {
 }
 
 REPORT_FOLDER = None  # e.g. "codeenv_reports": managed folder output for the Excel + CSV snapshot
+CSV_INCLUDE_BOM = False  # True if people open the CSVs in Excel by double-click (accents need a BOM there)
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +217,7 @@ if REPORT_FOLDER:
     report_folder = dataiku.Folder(REPORT_FOLDER)
     run_date = date.today().isoformat()
     print(cei.write_excel(frames, report_folder, sub_path=run_date))
-    for written_path in cei.write_csv_files(frames, report_folder, sub_path=run_date):
+    for written_path in cei.write_csv_files(frames, report_folder, sub_path=run_date, include_bom=CSV_INCLUDE_BOM):
         print(written_path)
 
 print(frames.packages["status"].value_counts())

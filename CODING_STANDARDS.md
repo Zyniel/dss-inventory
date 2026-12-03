@@ -45,8 +45,8 @@ the issue asks for it, and then README.md changes with it.
   `write_excel(frames, destination, ...)`. A destination is a local path (str / Path) or a `dataiku.Folder`.
 
 `client` is always passed in: `dataiku.api_client()` inside DSS, or `dataikuapi.DSSClient(url, key)`
-for another node. Choosing nodes is the caller's job (ADR 0002): the node list (`read_node_list`, `NodeSpec`,
-`NodeListError`) lives in the recipe, not in the module.
+for a remote node. Choosing nodes is the caller's job (ADR 0002): the node list lives in the recipe, not in the
+module.
 
 ## Data model
 

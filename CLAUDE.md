@@ -17,7 +17,8 @@ https://claude.ai/artifact/13GwJ4wrvebur5s8G5CUXt
 ```
 src/codeenv_inventory.py         The module. Single file, copied as-is into a DSS project library.
 dss/recipe_codeenv_inventory.py  Python recipe pasted into DSS: all nodes -> 4 datasets (+ optional folder).
-tests/                           pytest: fakes.py (fake DSS client and folder), conftest.py, tests.
+tests/                           pytest: fakes.py (fake DSS client, folder, and the DSS a recipe runs in), conftest.py,
+                                 tests; test_recipe.py runs the recipe whole against fake dataiku modules.
 scripts/check.py                 Every check a change must pass; .githooks/pre-commit runs it.
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
 scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions as JSON (fixture material).
@@ -50,8 +51,8 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
 
 - **Runs inside DSS.** The module must stay a single file with pandas as its only required dependency, and no
   CLI or client factory (both were removed on purpose); `packaging` and `openpyxl` are optional.
-- **The module reads the node behind the client it is given** (ADR 0002). No node list, URLs, API keys or
-  local/remote distinction in it: the recipe owns the node list (`NodeSpec`, `read_node_list`, `NodeListError`).
+- **The module reads the node behind the client it is given** (ADR 0002). It has no code that chooses nodes or
+  handles their URLs and API keys: the recipe owns the node list and builds the clients.
 - **Python 3.9.** Annotations may use `X | Y` thanks to `from __future__ import annotations` (a required import);
   runtime code may not. The 3.9 test run and the gate catch the rest.
 - **pandas 1.3.5 to 2.2.** Recipes can run in older code envs. Filter out empty frames before `pd.concat`

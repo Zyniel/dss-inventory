@@ -6,10 +6,7 @@ Setup
        codeenv_packages, codeenv_configs, codeenv_permissions, codeenv_errors.
     3. List the nodes to read in the project variable codeenv_inventory_nodes
        (Project > ... > Variables), url null for the node running this recipe:
-       {"codeenv_inventory_nodes": [
-           {"label": "design-dev", "url": null, "secret": null},
-           {"label": "automation-dev", "url": "https://automation-dev:11200", "secret": "DSS_KEY_AUTOMATION_DEV"}
-       ]}
+       see NODE_LIST_EXAMPLE below.
     4. For remote nodes, store each node's API key as a user secret
        (Profile > Credentials > Other credentials) under the name given in "secret".
     5. Run it as a user (or a scenario "Run as" user) who is admin or has
@@ -79,14 +76,19 @@ class NodeSpec:
     """One DSS node to inventory.
 
     Attributes:
-        label: Name of the node in every row (node column).
-        url: Base URL of the node; None for the node running this recipe.
-        secret: Name of the user secret holding the node's API key; needed when url is set.
+        label: Node label, shown in every row (node column).
+        url: Base URL of a remote node; None for the local node (the one running this recipe).
+        secret: Name of the user secret holding a remote node's API key.
     """
 
     label: str
     url: str | None = None
     secret: str | None = None
+
+    @property
+    def is_remote(self) -> bool:
+        """True for a node reached through its URL with an API key, False for the node running this recipe."""
+        return self.url is not None
 
 
 def optional_text(entry: dict[str, Any], key: str, label: str) -> str | None:
@@ -173,8 +175,8 @@ def read_user_secrets() -> dict[str, str]:
 
 
 def client_for(node: NodeSpec, secrets: dict[str, str]) -> Any:
-    """Client for the node running this recipe (url None), or for a remote node with its key from the secrets."""
-    if node.url is None:
+    """Client for the node running this recipe, or for a remote node with its API key from the secrets."""
+    if not node.is_remote:
         return dataiku.api_client()
     if node.secret not in secrets:
         raise KeyError(f"User secret '{node.secret}' not found (API key of node '{node.label}', {node.url})")
@@ -189,7 +191,7 @@ def client_for(node: NodeSpec, secrets: dict[str, str]) -> Any:
 nodes = read_node_list(dataiku.api_client().get_default_project().get_variables())
 needs_secrets = False
 for node in nodes:
-    if node.url:
+    if node.is_remote:
         needs_secrets = True
 secrets = read_user_secrets() if needs_secrets else {}
 clients = []

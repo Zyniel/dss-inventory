@@ -25,5 +25,5 @@ The node the inventory runs on, reached without a URL or an API key.
 _Avoid_: Current node, home node
 
 **Remote node**:
-A node in the node list other than the local node, reached through its URL with an API key.
+A node other than the local node, reached through its URL with an API key.
 _Avoid_: External node, other node

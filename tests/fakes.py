@@ -169,22 +169,23 @@ class FakeProject:
 class FakeLocalClient(FakeClient):
     """Client of the node running the recipe: its code envs, plus the project variables and the user's secrets."""
 
-    def __init__(self, project_variables: dict[str, Any]) -> None:
+    def __init__(self, project_variables: dict[str, Any], secrets: dict[str, str]) -> None:
         super().__init__()
         self.project_variables = project_variables
-        self.secrets: dict[str, str] = {}
+        self.secrets = secrets
         self.auth_info_calls = 0
 
     def get_default_project(self) -> FakeProject:
         return FakeProject(self.project_variables)
 
     def get_auth_info(self, with_secrets: bool = False) -> dict[str, Any]:
+        # As in DSS, secrets come back only when asked for: a recipe that forgets with_secrets=True finds none
         self.auth_info_calls += 1
         secrets = []
         if with_secrets:
             for name, value in self.secrets.items():
                 secrets.append({"key": name, "value": value})
-        return {"authIdentifier": "inventory_user", "secrets": secrets}
+        return {"secrets": secrets}
 
 
 class FakeDataset:
@@ -201,14 +202,19 @@ class FakeDataset:
 class FakeDSS:
     """The DSS a recipe runs in, served as fake 'dataiku' and 'dataikuapi' modules.
 
-    dataiku.api_client() returns local_client, whose project variable codeenv_inventory_nodes holds `nodes`.
-    dataikuapi.DSSClient(url, key) returns remote_clients[url] and records the key in remote_keys.
+    dataiku.api_client() returns local_client: the local node's code envs, the project variables and the user's
+    secrets. dataikuapi.DSSClient(url, key) returns remote_clients[url] and records the key in remote_keys.
     dataiku.Dataset(name).write_with_schema(frame) stores the frame in datasets.
     """
 
-    def __init__(self, nodes: Any) -> None:
-        self.local_client = FakeLocalClient({"standard": {"codeenv_inventory_nodes": nodes}, "local": {}})
-        self.remote_clients: dict[str, FakeClient] = {}
+    def __init__(
+        self,
+        project_variables: dict[str, Any],
+        secrets: dict[str, str] | None = None,
+        remote_clients: dict[str, FakeClient] | None = None,
+    ) -> None:
+        self.local_client = FakeLocalClient(project_variables, secrets or {})
+        self.remote_clients = remote_clients or {}
         self.remote_keys: dict[str, str] = {}
         self.datasets: dict[str, Any] = {}
 

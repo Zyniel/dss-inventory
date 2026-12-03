@@ -2,9 +2,9 @@
 
 The module inventories the code envs of whatever node the `client` passed to it points at, then shapes, merges
 and writes the results. Which nodes to read, their URLs and API keys, and how to build their clients are the
-caller's business: the DSS recipe keeps the node list (`NodeSpec`, `read_node_list`, the project variable
-`codeenv_inventory_nodes`) next to the user secrets and `client_for`. This extends the earlier removal of the CLI
-and the client factory: the module has no notion of a local or remote node.
+caller's business: the DSS recipe keeps the node list (the project variable `codeenv_inventory_nodes` and its
+checks) next to the user secrets and the clients it builds. This extends the earlier removal of the CLI and the
+client factory: the module does not choose nodes, it reads the one its client points at.
 
 ## Considered options
 
@@ -17,5 +17,5 @@ and the client factory: the module has no notion of a local or remote node.
 
 - The recipe is tested by running it whole (`tests/test_recipe.py`, `runpy` with fake `dataiku` and `dataikuapi`
   modules), which also covers its wiring: secrets, clients, the per-node `NodeReadError` catch.
-- `NodeListError` is a recipe error (`ValueError`), not a `CodeEnvInventoryError`.
-- The module's default node label stays `"local"`: a caller that builds a client for another node passes its label.
+- An invalid node list raises a recipe error (a `ValueError`), not a `CodeEnvInventoryError`.
+- The module's default node label stays `"local"`: a caller that builds a client for a remote node passes its label.

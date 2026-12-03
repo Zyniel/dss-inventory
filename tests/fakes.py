@@ -1,4 +1,5 @@
-"""Fake DSS objects for the tests: a client with representative code env definitions, and a managed folder.
+"""Fake DSS objects for the tests: a client with representative code env definitions, a managed folder, and the
+DSS a recipe runs in (fake dataiku and dataikuapi modules).
 
 The definitions mimic DSS 13.2 `get_settings().get_raw()` payloads:
 Design-node envs, Automation envs (versioned, single version), a plugin env,
@@ -7,6 +8,7 @@ an env the caller cannot read, and an R env.
 
 from __future__ import annotations
 
+import types
 from typing import Any
 
 STD_SPEC = "# comment line\npyarrow==21.0.0\nopenpyxl==3.1.5\nXlsxWriter==3.3.4\n"
@@ -149,3 +151,84 @@ class FakeFolder:
 
     def upload_data(self, path: str, data: bytes) -> None:
         self.files[path] = data
+
+
+# --- the DSS around the recipe ----------------------------------------------
+
+
+class FakeProject:
+    """Mimics DSSProject.get_variables()."""
+
+    def __init__(self, variables: dict[str, Any]) -> None:
+        self.variables = variables
+
+    def get_variables(self) -> dict[str, Any]:
+        return self.variables
+
+
+class FakeLocalClient(FakeClient):
+    """Client of the node running the recipe: its code envs, plus the project variables and the user's secrets."""
+
+    def __init__(self, project_variables: dict[str, Any]) -> None:
+        super().__init__()
+        self.project_variables = project_variables
+        self.secrets: dict[str, str] = {}
+        self.auth_info_calls = 0
+
+    def get_default_project(self) -> FakeProject:
+        return FakeProject(self.project_variables)
+
+    def get_auth_info(self, with_secrets: bool = False) -> dict[str, Any]:
+        self.auth_info_calls += 1
+        secrets = []
+        if with_secrets:
+            for name, value in self.secrets.items():
+                secrets.append({"key": name, "value": value})
+        return {"authIdentifier": "inventory_user", "secrets": secrets}
+
+
+class FakeDataset:
+    """Mimics dataiku.Dataset(name).write_with_schema(frame): the frame is stored under the dataset name."""
+
+    def __init__(self, name: str, written: dict[str, Any]) -> None:
+        self.name = name
+        self.written = written
+
+    def write_with_schema(self, frame: Any) -> None:
+        self.written[self.name] = frame
+
+
+class FakeDSS:
+    """The DSS a recipe runs in, served as fake 'dataiku' and 'dataikuapi' modules.
+
+    dataiku.api_client() returns local_client, whose project variable codeenv_inventory_nodes holds `nodes`.
+    dataikuapi.DSSClient(url, key) returns remote_clients[url] and records the key in remote_keys.
+    dataiku.Dataset(name).write_with_schema(frame) stores the frame in datasets.
+    """
+
+    def __init__(self, nodes: Any) -> None:
+        self.local_client = FakeLocalClient({"standard": {"codeenv_inventory_nodes": nodes}, "local": {}})
+        self.remote_clients: dict[str, FakeClient] = {}
+        self.remote_keys: dict[str, str] = {}
+        self.datasets: dict[str, Any] = {}
+
+    def api_client(self) -> FakeLocalClient:
+        return self.local_client
+
+    def dataset(self, name: str) -> FakeDataset:
+        return FakeDataset(name, self.datasets)
+
+    def connect(self, url: str, api_key: str) -> FakeClient:
+        self.remote_keys[url] = api_key
+        return self.remote_clients[url]
+
+    def dataiku_module(self) -> types.ModuleType:
+        module = types.ModuleType("dataiku")
+        module.api_client = self.api_client  # type: ignore[attr-defined]
+        module.Dataset = self.dataset  # type: ignore[attr-defined]
+        return module
+
+    def dataikuapi_module(self) -> types.ModuleType:
+        module = types.ModuleType("dataikuapi")
+        module.DSSClient = self.connect  # type: ignore[attr-defined]
+        return module

@@ -50,6 +50,8 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
 
 - **Runs inside DSS.** The module must stay a single file with pandas as its only required dependency, and no
   CLI or client factory (both were removed on purpose); `packaging` and `openpyxl` are optional.
+- **The module reads the node behind the client it is given** (ADR 0002). No node list, URLs, API keys or
+  local/remote distinction in it: the recipe owns the node list (`NodeSpec`, `read_node_list`, `NodeListError`).
 - **Python 3.9.** Annotations may use `X | Y` thanks to `from __future__ import annotations` (a required import);
   runtime code may not. The 3.9 test run and the gate catch the rest.
 - **pandas 1.3.5 to 2.2.** Recipes can run in older code envs. Filter out empty frames before `pd.concat`

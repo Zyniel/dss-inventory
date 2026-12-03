@@ -59,7 +59,7 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 Row = dict[str, Any]  # one output row: keys are dataset columns
-Payload = dict[str, Any]  # raw JSON from the DSS API: code env definition, env list entry, permission, variables
+Payload = dict[str, Any]  # raw JSON from the DSS API: code env definition, env list entry, permission
 
 DEFAULT_LANGUAGES = ("PYTHON",)
 DEFAULT_NODE_LABEL = "local"
@@ -201,10 +201,6 @@ class NodeReadError(CodeEnvInventoryError):
 
 class CodeEnvReadError(CodeEnvInventoryError):
     """One code env could not be read (unknown env, missing rights) or its definition could not be parsed."""
-
-
-class NodeListError(CodeEnvInventoryError, ValueError):
-    """The node list (project variable codeenv_inventory_nodes) is missing or invalid."""
 
 
 class UnknownTableError(CodeEnvInventoryError, ValueError):
@@ -1052,102 +1048,6 @@ def get_all_code_env_frames(
         len(rows.errors),
     )
     return CodeEnvFrames.from_rows(rows)
-
-
-# ---------------------------------------------------------------------------
-# Node list: which DSS nodes the recipe reads (project variable)
-# ---------------------------------------------------------------------------
-
-NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
-NODE_KEYS = ("label", "url", "secret")  # the keys of one node entry
-NODE_LIST_EXAMPLE = (
-    '[{"label": "design-dev", "url": null, "secret": null}, '
-    '{"label": "automation-dev", "url": "https://automation-dev:11200", "secret": "DSS_KEY_AUTOMATION_DEV"}]'
-)
-
-
-@dataclass(frozen=True)
-class NodeSpec:
-    """One DSS node to inventory.
-
-    Attributes:
-        label: Name of the node in every row (node column).
-        url: Base URL of the node; None for the node running the code.
-        secret: Name of the user secret holding the node's API key; needed when url is set.
-    """
-
-    label: str
-    url: str | None = None
-    secret: str | None = None
-
-
-def optional_text(entry: Payload, key: str, label: str) -> str | None:
-    """entry[key] as a string, None when it is missing, null or empty; NodeListError for any other type."""
-    value = entry.get(key)
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        raise NodeListError(f"Node '{label}': \"{key}\" must be a string or null, got {value!r}")
-    return value
-
-
-def read_node_spec(entry: Any, position: int) -> NodeSpec:
-    """One entry of the node list as a NodeSpec; NodeListError naming the entry when it is invalid.
-
-    Strict on purpose: a misspelt key or a secret without a url would otherwise read the node running the
-    recipe under a remote node's label, and the job would succeed.
-    """
-    if not isinstance(entry, dict):
-        raise NodeListError(f"{NODE_LIST_VARIABLE}[{position}] must be an object, got {entry!r}")
-    label = entry.get("label")
-    if not isinstance(label, str) or not label:
-        raise NodeListError(f'{NODE_LIST_VARIABLE}[{position}] needs a non-empty "label": {entry!r}')
-    unknown_keys = sorted(set(entry) - set(NODE_KEYS))
-    if unknown_keys:
-        raise NodeListError(f"Node '{label}': unknown keys {unknown_keys}, expected {list(NODE_KEYS)}")
-
-    url = optional_text(entry, "url", label)
-    secret = optional_text(entry, "secret", label)
-    if url is None and secret is not None:
-        raise NodeListError(
-            f'Node \'{label}\' has a "secret" but no "url": give its url, or null for both on the node running '
-            "the recipe"
-        )
-    if url is not None and secret is None:
-        raise NodeListError(f"Node '{label}' has a url but no \"secret\": name the user secret that holds its API key")
-    if url is not None and not url.startswith(("http://", "https://")):
-        raise NodeListError(f"Node '{label}': \"url\" must start with http:// or https://, got {url!r}")
-    return NodeSpec(label=label, url=url, secret=secret)
-
-
-def read_node_list(project_variables: Payload) -> list[NodeSpec]:
-    """Nodes listed in the project variable codeenv_inventory_nodes.
-
-    Args:
-        project_variables: What DSSProject.get_variables() returns, {"standard": {...}, "local": {...}}.
-            A local variable overrides a standard one of the same name.
-
-    Raises:
-        NodeListError: The variable is missing, is not a list, or has an invalid entry.
-    """
-    variables: Payload = {}
-    variables.update(project_variables.get("standard") or {})
-    variables.update(project_variables.get("local") or {})
-    if NODE_LIST_VARIABLE not in variables:
-        raise NodeListError(f"Add the project variable {NODE_LIST_VARIABLE}, for example: {NODE_LIST_EXAMPLE}")
-
-    entries = variables[NODE_LIST_VARIABLE]
-    if not isinstance(entries, list) or not entries:
-        raise NodeListError(f"{NODE_LIST_VARIABLE} must be a list of nodes, for example: {NODE_LIST_EXAMPLE}")
-    nodes = []
-    labels_seen = set()
-    for position, entry in enumerate(entries):
-        node = read_node_spec(entry, position)
-        if node.label in labels_seen:
-            raise NodeListError(f"Node '{node.label}' is listed twice in {NODE_LIST_VARIABLE}: labels must be unique")
-        labels_seen.add(node.label)
-        nodes.append(node)
-    return nodes
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,118 @@
+"""Tests of the DSS recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules (tests/fakes.py).
+
+The recipe owns the node list (docs/adr/0002), so these tests also cover read_node_list and its checks.
+"""
+
+from __future__ import annotations
+
+import re
+import runpy
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes import FakeClient, FakeDSS
+
+RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory.py"
+OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "codeenv_errors"}
+DESIGN = {"label": "design-test", "url": None, "secret": None}
+AUTOMATION = {"label": "automation-test", "url": "https://automation-test.example:11200", "secret": "DSS_KEY_AUTO"}
+
+
+def run_recipe(dss: FakeDSS, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Run the recipe file with the fake modules in place of dataiku and dataikuapi; returns its globals."""
+    monkeypatch.setitem(sys.modules, "dataiku", dss.dataiku_module())
+    monkeypatch.setitem(sys.modules, "dataikuapi", dss.dataikuapi_module())
+    return runpy.run_path(str(RECIPE_PATH))
+
+
+def node_list_error(dss: FakeDSS, monkeypatch: pytest.MonkeyPatch) -> ValueError:
+    """Run the recipe, expecting a NodeListError before any dataset is written."""
+    with pytest.raises(ValueError) as caught:
+        run_recipe(dss, monkeypatch)
+    assert type(caught.value).__name__ == "NodeListError"
+    assert dss.datasets == {}
+    return caught.value
+
+
+# --- a run over several nodes -----------------------------------------------
+
+
+def test_recipe_reads_every_node(monkeypatch: pytest.MonkeyPatch) -> None:
+    unreachable = {"label": "automation-prod", "url": "https://automation-prod.example:11200", "secret": "DSS_KEY_PROD"}
+    dss = FakeDSS([DESIGN, AUTOMATION, unreachable])
+    dss.local_client.secrets = {"DSS_KEY_AUTO": "key-auto", "DSS_KEY_PROD": "key-prod"}
+    dss.remote_clients[AUTOMATION["url"]] = FakeClient()
+    node_down = FakeClient()
+    node_down.list_error = ConnectionError("Max retries exceeded")
+    dss.remote_clients[unreachable["url"]] = node_down
+
+    recipe_globals = run_recipe(dss, monkeypatch)
+
+    assert [(node.label, node.url, node.secret) for node in recipe_globals["nodes"]] == [
+        ("design-test", None, None),
+        ("automation-test", "https://automation-test.example:11200", "DSS_KEY_AUTO"),
+        ("automation-prod", "https://automation-prod.example:11200", "DSS_KEY_PROD"),
+    ]
+    assert dss.remote_keys == {AUTOMATION["url"]: "key-auto", unreachable["url"]: "key-prod"}
+    assert set(dss.datasets) == OUTPUT_DATASETS
+    assert set(dss.datasets["codeenv_packages"]["node"]) == {"design-test", "automation-test"}
+    errors = dss.datasets["codeenv_errors"]
+    prod_errors = errors[errors["node"] == "automation-prod"]
+    assert len(prod_errors) == 1
+    assert prod_errors.iloc[0]["env_name"] is None
+    assert prod_errors.iloc[0]["error"].startswith("NodeReadError: Node 'automation-prod'")
+
+
+def test_local_node_alone_reads_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    dss = FakeDSS([DESIGN])
+    run_recipe(dss, monkeypatch)
+    assert dss.local_client.auth_info_calls == 0
+    assert set(dss.datasets["codeenv_packages"]["node"]) == {"design-test"}
+
+
+def test_missing_user_secret_fails_the_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    dss = FakeDSS([DESIGN, AUTOMATION])
+    dss.remote_clients[AUTOMATION["url"]] = FakeClient()
+    with pytest.raises(KeyError, match="DSS_KEY_AUTO"):
+        run_recipe(dss, monkeypatch)
+    assert dss.datasets == {}
+
+
+# --- the node list (project variable) ---------------------------------------
+
+
+def test_local_node_list_overrides_standard(monkeypatch: pytest.MonkeyPatch) -> None:
+    dss = FakeDSS([{"label": "design-dev"}])
+    dss.local_client.project_variables["local"]["codeenv_inventory_nodes"] = [{"label": "design-test"}]
+    run_recipe(dss, monkeypatch)
+    assert set(dss.datasets["codeenv_packages"]["node"]) == {"design-test"}
+
+
+def test_missing_node_list_says_what_to_add(monkeypatch: pytest.MonkeyPatch) -> None:
+    dss = FakeDSS([DESIGN])
+    dss.local_client.project_variables = {"standard": {}, "local": {}}
+    error = node_list_error(dss, monkeypatch)
+    assert re.search(r"codeenv_inventory_nodes.*\"label\"", str(error))
+
+
+@pytest.mark.parametrize(
+    ("nodes", "message"),
+    [
+        ("design-dev", "must be a list"),
+        ([{"url": None}], "label"),
+        ([{"label": "automation-dev", "url": "https://automation-dev.example:11200"}], "automation-dev.*secret"),
+        # a typo must not turn a remote node into the local one
+        ([{"label": "automation-dev", "URL": "https://automation-dev.example:11200", "secret": "K"}], "URL"),
+        ([{"label": "automation-dev", "secret": "DSS_KEY_AUTO"}], "automation-dev.*url"),
+        ([{"label": "automation-dev", "url": "automation-dev.example:11200", "secret": "K"}], "http"),
+        ([{"label": "automation-dev", "url": 11200, "secret": "K"}], "url"),
+        ([{"label": "automation-dev", "url": "https://automation-dev.example:11200", "secret": ["K"]}], "secret"),
+        ([{"label": "design-dev"}, {"label": "design-dev"}], "design-dev.*twice"),
+    ],
+)
+def test_invalid_node_list_fails_the_job(nodes: Any, message: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    error = node_list_error(FakeDSS(nodes), monkeypatch)
+    assert re.search(message, str(error))

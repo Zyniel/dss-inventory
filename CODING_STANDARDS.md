@@ -36,11 +36,8 @@ the issue asks for it, and then README.md changes with it.
   all code envs. An env that cannot be read or parsed becomes a row in `errors`; the run continues
   (ADR 0001). **Raises** `NodeReadError` when the env list itself cannot be read. Progress goes to the
   module logger.
-- `read_node_list(project.get_variables())`: the recipe's nodes, from the project variable
-  `codeenv_inventory_nodes`, as `NodeSpec(label, url, secret)`. **Raises** `NodeListError`.
 - Exceptions: every error the module raises derives from `CodeEnvInventoryError`: `CodeEnvReadError`,
-  `NodeReadError`, `NodeListError` (also a `ValueError`), `UnknownTableError` (`ValueError`),
-  `DestinationError` (`TypeError`).
+  `NodeReadError`, `UnknownTableError` (also a `ValueError`), `DestinationError` (`TypeError`).
 - `CodeEnvFrames`: dataclass with `packages`, `configs`, `permissions`, `errors` DataFrames;
   `CodeEnvFrames.concat([...])` merges nodes; `error_frames(node_label, error)` records a failed node.
 - Views on `frames.packages`: `find_package`, `package_matrix`, `version_spread`, `requested_issues`.
@@ -48,7 +45,8 @@ the issue asks for it, and then README.md changes with it.
   `write_excel(frames, destination, ...)`. A destination is a local path (str / Path) or a `dataiku.Folder`.
 
 `client` is always passed in: `dataiku.api_client()` inside DSS, or `dataikuapi.DSSClient(url, key)`
-for another node.
+for another node. Choosing nodes is the caller's job (ADR 0002): the node list (`read_node_list`, `NodeSpec`,
+`NodeListError`) lives in the recipe, not in the module.
 
 ## Data model
 

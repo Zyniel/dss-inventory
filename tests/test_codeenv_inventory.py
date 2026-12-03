@@ -500,61 +500,6 @@ def test_permissions_env_without_grants_has_no_rows(frames: cei.CodeEnvFrames) -
     assert "forbidden_env" not in set(frames.permissions["env_name"])
 
 
-# --- node list (recipe project variable) -----------------------------------
-
-
-def node_variables(nodes: Any) -> dict[str, Any]:
-    """project.get_variables() output holding the node list as a standard variable."""
-    return {"standard": {"codeenv_inventory_nodes": nodes}, "local": {}}
-
-
-def test_read_node_list() -> None:
-    nodes = cei.read_node_list(
-        node_variables(
-            [
-                {"label": "design-dev", "url": None, "secret": None},
-                {"label": "automation-dev", "url": "https://automation-dev.example:11200", "secret": "DSS_KEY_AUTO"},
-            ]
-        )
-    )
-    assert nodes == [
-        cei.NodeSpec("design-dev"),
-        cei.NodeSpec("automation-dev", "https://automation-dev.example:11200", "DSS_KEY_AUTO"),
-    ]
-
-
-def test_local_node_list_overrides_standard() -> None:
-    variables = node_variables([{"label": "design-dev"}])
-    variables["local"]["codeenv_inventory_nodes"] = [{"label": "design-test"}]
-    assert cei.read_node_list(variables) == [cei.NodeSpec("design-test")]
-
-
-def test_missing_node_list_says_what_to_add() -> None:
-    with pytest.raises(cei.NodeListError, match=r"codeenv_inventory_nodes.*\"label\"") as caught:
-        cei.read_node_list({"standard": {}, "local": {}})
-    assert isinstance(caught.value, ValueError)
-
-
-@pytest.mark.parametrize(
-    ("nodes", "message"),
-    [
-        ("design-dev", "must be a list"),
-        ([{"url": None}], "label"),
-        ([{"label": "automation-dev", "url": "https://automation-dev.example:11200"}], "automation-dev.*secret"),
-        # a typo must not turn a remote node into the local one
-        ([{"label": "automation-dev", "URL": "https://automation-dev.example:11200", "secret": "K"}], "URL"),
-        ([{"label": "automation-dev", "secret": "DSS_KEY_AUTO"}], "automation-dev.*url"),
-        ([{"label": "automation-dev", "url": "automation-dev.example:11200", "secret": "K"}], "http"),
-        ([{"label": "automation-dev", "url": 11200, "secret": "K"}], "url"),
-        ([{"label": "automation-dev", "url": "https://automation-dev.example:11200", "secret": ["K"]}], "secret"),
-        ([{"label": "design-dev"}, {"label": "design-dev"}], "design-dev.*twice"),
-    ],
-)
-def test_invalid_node_list_is_rejected(nodes: Any, message: str) -> None:
-    with pytest.raises(cei.NodeListError, match=message):
-        cei.read_node_list(node_variables(nodes))
-
-
 # --- merging nodes and empty results --------------------------------------
 
 

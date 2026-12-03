@@ -30,7 +30,7 @@ pythonpath = ["src", "tests"]
 addopts = "-q"
 
 [tool.ruff]
-# The engineer guide (claude-setup/) defaults to 100; this project keeps 120 (CLAUDE.md, Code standards).
+# The engineer guide (claude-setup/) defaults to 100; this project keeps 120 (CODING_STANDARDS.md).
 line-length = 120
 target-version = "py39"
 # Generic agent and hook copied in from outside; they follow the guide's own settings.
@@ -39,7 +39,8 @@ extend-exclude = ["claude-setup"]
 [tool.ruff.lint]
 # Rule set of claude-setup/dataiku-python-engineer.md section 5, plus BLE: a broad
 # `except Exception` that does not re-raise says why with `# noqa: BLE001 - <reason>` (docs/adr/0001).
-select = ["E", "W", "F", "I", "B", "UP", "FA", "SIM", "N", "D", "S", "PTH", "LOG", "G", "RUF", "BLE"]
+# T20: no print in the module (it logs); entry points print their results, see per-file-ignores.
+select = ["E", "W", "F", "I", "B", "UP", "FA", "SIM", "N", "D", "S", "PTH", "LOG", "G", "RUF", "BLE", "T20"]
 # SIM108 and SIM110 rewrite if-blocks and loops into one-liners (ternary, any/all); the house style is linear code.
 ignore = ["SIM108", "SIM110"]
 
@@ -52,6 +53,8 @@ required-imports = ["from __future__ import annotations"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D"]
+"scripts/**" = ["T20"]
+"dss/**" = ["T20"]
 
 [tool.mypy]
 # Recent mypy only targets 3.10+; Python 3.9 compatibility is covered by ruff (target py39)

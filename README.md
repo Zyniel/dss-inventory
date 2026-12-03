@@ -63,11 +63,11 @@ A marker that cannot be evaluated (custom interpreter, no `packaging`, or a vari
 
 ```powershell
 uv sync
-uv run pytest
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
+git config core.hooksPath .githooks   # once per clone: every commit runs the full check
+uv run scripts/check.py               # lint, format, types, tests on Python 3.10, 3.9 and pandas 1.3.5
 ```
+
+Coding rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
 Against a live node (writes to `output/`, git-ignored):
 

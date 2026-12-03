@@ -1,6 +1,8 @@
 # Conda envs: a requested `python=3.x` line may show as NOT_INSTALLED
 
-Status: needs-info
+Status: wontfix
+
+Conda envs are out of scope: not used on CDP and deprecated in DSS 15.x. The conda parsing is kept as-is.
 
 A conda spec often pins the interpreter itself (`python=3.10`). The inventory converts it to `python==3.10.*` and
 looks for `python` in the installed list, which is in pip freeze format and never lists the interpreter. Such a

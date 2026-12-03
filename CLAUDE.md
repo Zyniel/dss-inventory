@@ -8,6 +8,9 @@ Code env management is a pain point for the platform team; this tool shows which
 installed in which code env, at which version, against what was requested, plus each env's
 configuration and permissions.
 
+Conda envs are out of scope (unused on CDP, deprecated in DSS 15.x): the conda parsing in the module is kept
+as-is and will never be checked on a live node.
+
 It is the companion of the **standard code env proposal** (`cdp-std-py310-2026q4` + ML flavour,
 pinned requirements, governance). The proposal lives in a Claude doc:
 https://claude.ai/artifact/13GwJ4wrvebur5s8G5CUXt
@@ -83,7 +86,7 @@ Verified (docs, community, API client source):
   `noVersion` (plugin / external), owner at the top level.
 - `containerConfs` / `allContainerConfs` location (looked up in version desc, env desc, then top level).
 - Permission entries for a single user carry a `user` key.
-- R `actualPackageList` and conda `specCondaEnvironment` formats (parsed best-effort).
+- R `actualPackageList` format (parsed best-effort).
 - The value stored for the "Pandas 2.2" core package set (expected `PANDAS22`).
 
 ## Status

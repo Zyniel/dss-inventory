@@ -81,3 +81,5 @@ module.
   node's own: the result says it could not check (`UNCHECKED`) instead of guessing.
 - **Docs move with the code.** A change that makes a statement in README.md, CLAUDE.md, an ADR or this file
   untrue updates that statement in the same change; a stale statement is a finding.
+- **Conda envs are out of scope** (unused on CDP, deprecated in DSS 15.x). The existing conda parsing stays
+  as-is and its tests keep running; don't raise, fix or extend conda findings. A conda bug is wontfix.

@@ -1,7 +1,7 @@
 """Save the raw definition of code envs (get_settings().get_raw()) as JSON, to build real test fixtures.
 
 The parsing in codeenv_inventory.py assumes some DSS payload shapes that were never checked on
-a live node (Automation 'versions' / 'currentVersion' / 'noVersion', R and conda lists, user
+a live node (Automation 'versions' / 'currentVersion' / 'noVersion', R lists, user
 permissions). Dump a few real definitions, check them, and turn them into tests.
 
     $env:DKU_DSS_URL = "https://<node>:<port>"

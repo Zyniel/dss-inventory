@@ -59,9 +59,19 @@ cei.package_matrix(frames.packages, ["pandas", "numpy"])
 
 Columns are fixed by `DATASET_COLUMNS` in the module, and kept even when a DataFrame is empty.
 
-Statuses in `packages`: `OK`, `OUT_OF_SPEC`, `UNCHECKED`, `NOT_INSTALLED`, `NO_INSTALLED_LIST`, `NOT_REQUESTED`,
-`NOT_APPLICABLE` (requested under an environment marker that is false for the env's Python on Linux).
-A marker that cannot be evaluated (custom interpreter, no `packaging`, or a variable DSS does not record such as
+Statuses in `packages` (the same definitions as the `STATUS_*` constants in the module):
+
+| Status | Meaning |
+|---|---|
+| `OK` | requested and installed, at a version the request allows |
+| `OUT_OF_SPEC` | requested and installed, at a version the request does not allow |
+| `UNCHECKED` | requested, but not checkable: URL, editable, odd specifier, unknown version or marker |
+| `NOT_INSTALLED` | requested, and absent from the env's installed package list |
+| `NO_INSTALLED_LIST` | requested, and the env has no installed package list (usually an env never built) |
+| `NOT_REQUESTED` | not requested, but installed: a core package, a dependency, or installed another way |
+| `NOT_APPLICABLE` | requested only under environment markers that are false for this env |
+
+Environment markers are evaluated for the env's Python on Linux. A marker that cannot be evaluated (custom interpreter, no `packaging`, or a variable DSS does not record such as
 `platform_machine`) gives `UNCHECKED`, never a guess from the machine running the inventory.
 
 ## Develop

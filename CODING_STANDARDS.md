@@ -59,6 +59,8 @@ module.
   `node` only.
 - `nodes` has one row per node in the run, unreachable nodes included. `default_python_env` is a code env name,
   `BUILTIN` (no default set: projects get the built-in env) or empty (unknown).
+- README.md defines every package status in a table, in the same words as the `STATUS_*` comment block;
+  `test_readme_defines_every_status` fails when a status is missing from it.
 - `permissions` is per env, never per version. Owner and "usable by all" are rows
   (`grantee_type` = owner / everyone) next to group and user grants.
 - Package names are compared after PEP 503 normalisation (`normalize_package_name`).
@@ -66,6 +68,12 @@ module.
 ## Code
 
 - Readable by junior to intermediate developers: linear loops, named variables, small functions with one job.
+- Constant comments: a set of values (statuses, line kinds, install sources, grantee types) is defined by one
+  comment block above its constants: a header line (what the values are, their column, the function that sets
+  them), then one row per value with the meanings aligned in one column. A single constant that needs a comment gets
+  one line above it. No comment at the end of a constant's line: `ruff format` can't keep those aligned. A
+  constant's comment says what its value means, the exception this project makes to the base guide's "comments
+  explain why, not what"; why the code assigns the value stays in the function that does.
 - Logging: the module logs through `logging.getLogger(__name__)`. Entry points (recipe, scripts) print only
   their results (paths, counts).
 - Errors: module exceptions derive from `CodeEnvInventoryError` and name the node, env or argument involved;

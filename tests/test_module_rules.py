@@ -1,6 +1,7 @@
 """Mechanical rules of CODING_STANDARDS.md, checked on the source files instead of left to review.
 
-Each rule reads the files with ast, so a violation fails the tests (and the pre-commit hook) on the spot.
+Each rule reads the files (with ast for Python, as text for README.md), so a violation fails the tests (and the
+pre-commit hook) on the spot.
 """
 
 from __future__ import annotations
@@ -13,11 +14,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "src" / "codeenv_inventory.py"
+README_PATH = ROOT / "README.md"
 ENTRY_POINT_PATHS = sorted([*(ROOT / "scripts").glob("*.py"), *(ROOT / "dss").glob("*.py")])
 # The only third-party package the module may import at load time (it runs in any DSS code env)
 MODULE_RUNTIME_DEPENDENCIES = {"pandas"}
 # dataiku exists only inside DSS: the module imports it in this function, when a dataset is written
 DATAIKU_IMPORT_FUNCTION = "write_dss_datasets"
+# Header row of the README table that defines each package status
+STATUS_TABLE_HEADER = "| Status | Meaning |"
 
 
 def parse(path: Path) -> ast.Module:
@@ -90,3 +94,39 @@ def test_dataiku_is_imported_only_where_datasets_are_written() -> None:
             allowed_lines = dataiku_import_lines(node)
     assert allowed_lines, f"{DATAIKU_IMPORT_FUNCTION} no longer imports dataiku: update this rule"
     assert dataiku_import_lines(tree) == allowed_lines
+
+
+def module_statuses() -> set[str]:
+    """Values of the module-level STATUS_* constants."""
+    statuses = set()
+    for node in parse(MODULE_PATH).body:
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Constant):
+            continue
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id.startswith("STATUS_"):
+                statuses.add(node.value.value)
+    return statuses
+
+
+def readme_statuses() -> set[str]:
+    """Statuses in the first column of the README status table (empty when the table is missing)."""
+    statuses = set()
+    in_table = False
+    for line in README_PATH.read_text(encoding="utf-8").splitlines():
+        if line.startswith(STATUS_TABLE_HEADER):
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if not line.startswith("|"):
+            break
+        first_cell = line.split("|")[1].strip()
+        if first_cell.startswith("`"):
+            statuses.add(first_cell.strip("`"))
+    return statuses
+
+
+def test_readme_defines_every_status() -> None:
+    # Docs move with the code: whoever reads the packages dataset looks a status up in README.md
+    assert module_statuses(), "no STATUS_* constant found in the module: update this rule"
+    assert readme_statuses() == module_statuses()

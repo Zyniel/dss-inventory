@@ -61,8 +61,10 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-Row = dict[str, Any]  # one output row: keys are dataset columns
-Payload = dict[str, Any]  # raw JSON from the DSS API: code env definition, env list entry, permission
+# One output row: its keys are dataset columns.
+Row = dict[str, Any]
+# Raw JSON from the DSS API: a code env definition, an entry of the env list, a permission.
+Payload = dict[str, Any]
 
 DEFAULT_LANGUAGES = ("PYTHON",)
 DEFAULT_NODE_LABEL = "local"
@@ -75,57 +77,81 @@ REQUIREMENT_PATTERN = re.compile(
     """,
     re.VERBOSE,
 )
+# Package name in a URL's egg fragment: 'git+https://host/repo.git#egg=mylib' -> mylib
 EGG_PATTERN = re.compile(r"[#&]egg=(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)")
-# Whitespace (space or tab) then '#' starts an inline comment; a bare '#' may be a URL fragment (#egg=...)
+# Inline comment: whitespace then '#'. A '#' with no whitespace before it is a URL fragment (#egg=...).
 INLINE_COMMENT_PATTERN = re.compile(r"\s+#")
-# After a URL, the environment marker needs whitespace before ';' (PEP 508): a bare ';' may belong to the URL
+# Marker after a URL: whitespace then ';' (PEP 508). A ';' with no whitespace before it belongs to the URL.
 URL_MARKER_PATTERN = re.compile(r"\s+;")
 SDIST_SUFFIXES = (".tar.gz", ".tar.bz2", ".zip")
-RELEASE_PATTERN = re.compile(r"^\d+(\.\d+)*$")  # plain release numbers: '1', '1.2', '1.2.0'
-INTERPRETER_PATTERN = re.compile(r"^PYTHON(?P<major>\d)(?P<minor>\d+)$")  # PYTHON310 -> 3.10
-# DSS nodes run on Linux. Marker variables not listed here come from the Python running this module.
+# Plain release number: '1', '1.2', '1.2.0'.
+RELEASE_PATTERN = re.compile(r"^\d+(\.\d+)*$")
+# DSS interpreter name: PYTHON310 -> Python 3.10.
+INTERPRETER_PATTERN = re.compile(r"^PYTHON(?P<major>\d)(?P<minor>\d+)$")
+# Marker variables of a DSS node's platform (Linux). The others come from the Python running this module.
 LINUX_MARKER_ENVIRONMENT = {"sys_platform": "linux", "platform_system": "Linux", "os_name": "posix"}
-# Marker variables DSS does not record (node hardware and kernel, full Python version): such a marker is unknown
+# Marker variables DSS does not record for a node: hardware, kernel, full Python version.
 NODE_ONLY_MARKER_PATTERN = re.compile(
     r"\b(platform_machine|platform_release|platform_version|python_full_version|implementation_version)\b"
 )
 # conda 'name=version' or 'name=version=build' (single '=' signs)
 CONDA_PIN_PATTERN = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)=(?P<version>[^=<>!~\s]+)(?:=(?P<build>\S+))?$")
 
-# Status values of the packages DataFrame
-STATUS_OK = "OK"  # requested, installed, version matches the spec
-STATUS_OUT_OF_SPEC = "OUT_OF_SPEC"  # requested, installed, version outside the spec
-# requested and installed with a spec not checkable (URL, editable, odd specifier), or requested under a
-# marker that cannot be evaluated (installed or not): see compute_status
+# Status of a code env x package row (status column of packages), set by compute_status:
+#   OK                 requested and installed, at a version the request allows
+#   OUT_OF_SPEC        requested and installed, at a version the request does not allow
+#   UNCHECKED          requested, but not checkable: URL, editable, odd specifier, unknown version or marker
+#   NOT_INSTALLED      requested, and absent from the env's installed package list
+#   NO_INSTALLED_LIST  requested, and the env has no installed package list (usually an env never built)
+#   NOT_REQUESTED      not requested, but installed: a core package, a dependency, or installed another way
+#   NOT_APPLICABLE     requested only under environment markers that are false for this env
+STATUS_OK = "OK"
+STATUS_OUT_OF_SPEC = "OUT_OF_SPEC"
 STATUS_UNCHECKED = "UNCHECKED"
-STATUS_NOT_INSTALLED = "NOT_INSTALLED"  # requested, absent from the installed list
-STATUS_NO_INSTALLED_LIST = "NO_INSTALLED_LIST"  # requested, env has no installed list (never built?)
-STATUS_NOT_REQUESTED = "NOT_REQUESTED"  # installed as core package or dependency
-STATUS_NOT_APPLICABLE = "NOT_APPLICABLE"  # requested only under an environment marker that is false for this env
+STATUS_NOT_INSTALLED = "NOT_INSTALLED"
+STATUS_NO_INSTALLED_LIST = "NO_INSTALLED_LIST"
+STATUS_NOT_REQUESTED = "NOT_REQUESTED"
+STATUS_NOT_APPLICABLE = "NOT_APPLICABLE"
 
-# Kinds of requested lines (parse_requested_line). Final keeps each value's literal type, checked against LineKind.
+# Kind of a line in an env's requested package list, set by parse_requested_line:
+#   requirement  name with an optional version specifier: the only kind whose version can be checked
+#   url          name @ URL, or a bare URL (VCS, wheel, sdist)
+#   editable     -e <path or VCS URL>
+#   option       pip option line (--extra-index-url ...), no package
+#   unparsed     any other line
+KIND_REQUIREMENT: Final = "requirement"
+KIND_URL: Final = "url"
+KIND_EDITABLE: Final = "editable"
+KIND_OPTION: Final = "option"
+KIND_UNPARSED: Final = "unparsed"
+# Final keeps each KIND_* value's literal type, so mypy checks the constants against this alias.
 LineKind = Literal["requirement", "url", "editable", "option", "unparsed"]
-KIND_REQUIREMENT: Final = "requirement"  # name with an optional version specifier: checkable
-KIND_URL: Final = "url"  # name @ URL, or a bare URL (VCS, wheel, sdist)
-KIND_EDITABLE: Final = "editable"  # -e <path or VCS URL>
-KIND_OPTION: Final = "option"  # pip option line (--extra-index-url ...), no package
-KIND_UNPARSED: Final = "unparsed"  # anything else
 
-# Install sources of the packages DataFrame (install_source column), checked against InstallSource
+# Install source of a package (install_source column of packages), set by parse_installed_line:
+#   pypi      'name==version': installed from a package index
+#   local     'name @ file:///...': installed from a local file
+#   url       'name @ https://...': installed from a URL
+#   editable  '-e ...': installed in editable mode
+#   other     an R package line, or a line in no known form (parsed best effort)
+SOURCE_PYPI: Final = "pypi"
+SOURCE_LOCAL: Final = "local"
+SOURCE_URL: Final = "url"
+SOURCE_EDITABLE: Final = "editable"
+SOURCE_OTHER: Final = "other"
+# Final keeps each SOURCE_* value's literal type, so mypy checks the constants against this alias.
 InstallSource = Literal["pypi", "local", "url", "editable", "other"]
-SOURCE_PYPI: Final = "pypi"  # 'name==version' in pip freeze
-SOURCE_LOCAL: Final = "local"  # 'name @ file:///...'
-SOURCE_URL: Final = "url"  # 'name @ https://...'
-SOURCE_EDITABLE: Final = "editable"  # '-e ...'
-SOURCE_OTHER: Final = "other"  # R lists and unexpected lines, parsed best effort
 
-# Grantee types of the permissions DataFrame
-GRANTEE_OWNER = "owner"  # env owner: implicitly holds every right
-GRANTEE_EVERYONE = "everyone"  # "Usable by all" is on: every user can use the env
-GRANTEE_GROUP = "group"  # explicit permission given to a group
-GRANTEE_USER = "user"  # explicit permission given to a single user
+# Grantee type of a permissions row (grantee_type column), set by build_permission_rows and read_grant:
+#   owner     the env owner, who implicitly holds every right
+#   everyone  every user, when "Usable by all" is on: use only
+#   group     a group given an explicit permission
+#   user      a single user given an explicit permission
+GRANTEE_OWNER = "owner"
+GRANTEE_EVERYONE = "everyone"
+GRANTEE_GROUP = "group"
+GRANTEE_USER = "user"
 
-# default_python_env of a node that sets no default: its projects get DSS's built-in env, which is not a code env
+# default_python_env of a node with no default set: its projects get the built-in env, not a code env.
 BUILTIN_ENV = "BUILTIN"
 
 # Columns of each DataFrame, in output order. Row builders produce exactly these keys

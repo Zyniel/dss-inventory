@@ -16,3 +16,6 @@ output/
 
 # IDE
 .idea/
+
+# Claude Code session worktrees (desktop app, worktree location inside the project)
+.claude/worktrees/

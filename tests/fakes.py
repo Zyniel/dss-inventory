@@ -219,11 +219,11 @@ class FakeDSS:
 
     def __init__(
         self,
-        project_variables: dict[str, Any],
+        project_variables: dict[str, Any] | None = None,
         secrets: dict[str, str] | None = None,
         remote_clients: dict[str, FakeClient] | None = None,
     ) -> None:
-        self.local_client = FakeLocalClient(project_variables, secrets or {})
+        self.local_client = FakeLocalClient(project_variables or {"standard": {}, "local": {}}, secrets or {})
         self.remote_clients = remote_clients or {}
         self.remote_keys: dict[str, str] = {}
         self.datasets: dict[str, Any] = {}

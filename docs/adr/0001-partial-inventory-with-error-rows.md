@@ -22,6 +22,9 @@ per-env read and parse fail the job, so a misconfiguration cannot hide behind a 
   an error row, not a failed job. Telling a rejected key apart would rely on HTTP statuses that `dataikuapi`
   13.2.4 does not expose (its `DataikuException` keeps only the DSS error type and message). A missing secret
   still fails the job.
+- The local-node recipe (`dss/recipe_codeenv_inventory_local.py`) reads a single node, so its `NodeReadError`
+  fails the job: there is no other node to inventory, and on the node running the recipe an unreadable env list
+  points to a setup problem (missing rights). An env that cannot be read or parsed is still an error row there.
 - A broad `except Exception` that does not re-raise carries `# noqa: BLE001 - <reason>` (ruff rule BLE is enabled
   for this). One that re-raises, wrapping the DSS error with the node and env named, needs no `noqa`: ruff does
   not flag it.

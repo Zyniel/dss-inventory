@@ -1,7 +1,7 @@
 """Run the inventory against a live DSS node from a workstation, and write the Excel + CSV report.
 
 Development and validation tool only: in production the inventory runs inside DSS
-(dss/recipe_codeenv_inventory.py).
+(examples/dss/recipe_inventory.py).
 
     $env:DKU_DSS_URL = "https://<node>:<port>"      # PowerShell
     $env:DKU_API_KEY = "<admin or 'Manage all code envs' key>"
@@ -25,7 +25,7 @@ import dataikuapi
 # The project is not installed as a package: make src/ importable when run as a script
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import codeenv_inventory as cei
+import dss_inventory as inv
 
 
 def main() -> int:
@@ -41,7 +41,7 @@ def main() -> int:
     parser.add_argument("--env", default=None, help="one code env name; all code envs when omitted")
     parser.add_argument("--lang", default="PYTHON", help="code env language for --env (PYTHON or R)")
     parser.add_argument("--name-pattern", default=None, help="regex filter on env names (all-envs mode)")
-    parser.add_argument("--raw-desc", action="store_true", help="add raw_desc_json to the configs DataFrame")
+    parser.add_argument("--raw-desc", action="store_true", help="add raw_desc_json to codeenv_configs")
     parser.add_argument("--out-dir", default="output", help="output root directory")
     parser.add_argument("--csv-bom", action="store_true", help="start the CSV files with a UTF-8 BOM, for Excel")
     arguments = parser.parse_args()
@@ -53,10 +53,10 @@ def main() -> int:
         return 2
 
     client = dataikuapi.DSSClient(dss_url, api_key)
-    # The module wraps DSS errors with the node and env named (NodeReadError, CodeEnvReadError)
+    # The library wraps DSS errors with the node, and the area or env, named (AreaReadError, CodeEnvReadError)
     try:
         if arguments.env:
-            frames = cei.get_code_env_frames(
+            inventory = inv.codeenvs.read_one(
                 client,
                 arguments.env,
                 env_lang=arguments.lang,
@@ -64,27 +64,22 @@ def main() -> int:
                 include_raw_desc=arguments.raw_desc,
             )
         else:
-            frames = cei.get_all_code_env_frames(
-                client,
-                node_label=arguments.node_label,
-                name_pattern=arguments.name_pattern,
-                include_raw_desc=arguments.raw_desc,
-            )
-    except (cei.NodeReadError, cei.CodeEnvReadError) as error:
+            code_env_area = inv.CodeEnvs(name_pattern=arguments.name_pattern, include_raw_desc=arguments.raw_desc)
+            inventory = inv.read_node(client, arguments.node_label, [inv.Node(), code_env_area])
+    except (inv.AreaReadError, inv.CodeEnvReadError) as error:
         print(f"{error} ({dss_url})", file=sys.stderr)
         return 1
 
     output_dir = Path(arguments.out_dir) / arguments.node_label
-    print(cei.write_excel(frames, output_dir, file_name=f"codeenv_{arguments.node_label}.xlsx"))
-    csv_paths = cei.write_csv_files(
-        frames, output_dir, prefix=f"codeenv_{arguments.node_label}", include_bom=arguments.csv_bom
-    )
+    print(inv.write_excel(inventory, output_dir, file_name=f"dss_inventory_{arguments.node_label}.xlsx"))
+    csv_paths = inv.write_csv_files(inventory, output_dir, prefix=arguments.node_label, include_bom=arguments.csv_bom)
     for written_path in csv_paths:
         print(written_path)
 
-    print(frames.packages["status"].value_counts().to_string())
-    if not frames.errors.empty:
-        print(f"{len(frames.errors)} errors, see the errors sheet", file=sys.stderr)
+    print(inventory["codeenv_packages"]["status"].value_counts().to_string())
+    errors = inventory["inventory_errors"]
+    if not errors.empty:
+        print(f"{len(errors)} errors, see the inventory_errors sheet", file=sys.stderr)
     return 0
 
 

@@ -1,4 +1,4 @@
-"""Tests of the DSS recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules (tests/fakes.py).
+"""Tests of the node-list example recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules.
 
 The recipe owns the node list (docs/adr/0002), so these tests also cover read_node_list and its checks.
 """
@@ -13,12 +13,12 @@ from typing import Any
 
 import pytest
 
-import codeenv_inventory as cei
+import dss_inventory as inv
 from fakes import FakeClient, FakeDSS
 
-RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory.py"
-NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
-OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "codeenv_nodes", "codeenv_errors"}
+RECIPE_PATH = Path(__file__).resolve().parents[1] / "examples" / "dss" / "recipe_inventory.py"
+NODE_LIST_VARIABLE = "inventory_nodes"
+OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "inventory_nodes", "inventory_errors"}
 DESIGN_NODE = {"label": "design-test", "url": None, "secret": None}
 AUTOMATION_NODE = {"label": "automation-test", "url": "https://automation-test.example:11200", "secret": "DSS_KEY_AUTO"}
 
@@ -44,7 +44,7 @@ def run_recipe_expecting_node_list_error(dss: FakeDSS, monkeypatch: pytest.Monke
         run_recipe(dss, monkeypatch)
     assert type(caught.value).__name__ == "NodeListError"
     # A recipe error, not one of the module's (docs/adr/0002)
-    assert not isinstance(caught.value, cei.CodeEnvInventoryError)
+    assert not isinstance(caught.value, inv.InventoryError)
     assert dss.datasets == {}
     return caught.value
 
@@ -60,6 +60,8 @@ def test_recipe_reads_every_node(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     node_down = FakeClient()
     node_down.list_error = ConnectionError("Max retries exceeded")
+    node_down.general_settings_error = ConnectionError("Max retries exceeded")
+    node_down.instance_info_error = ConnectionError("Max retries exceeded")
     dss = FakeDSS(
         node_list([DESIGN_NODE, AUTOMATION_NODE, unreachable_node]),
         secrets={"DSS_KEY_AUTO": "key-auto", "DSS_KEY_PROD": "key-prod"},
@@ -76,18 +78,31 @@ def test_recipe_reads_every_node(monkeypatch: pytest.MonkeyPatch) -> None:
     assert dss.remote_keys == {AUTOMATION_NODE["url"]: "key-auto", unreachable_node["url"]: "key-prod"}
     assert set(dss.datasets) == OUTPUT_DATASETS
     assert set(dss.datasets["codeenv_packages"]["node"]) == {"design-test", "automation-test"}
-    errors = dss.datasets["codeenv_errors"]
+    errors = dss.datasets["inventory_errors"]
     prod_errors = errors[errors["node"] == "automation-prod"]
-    assert len(prod_errors) == 1
-    assert prod_errors.iloc[0]["env_name"] is None
-    assert prod_errors.iloc[0]["error"].startswith("NodeReadError: Node 'automation-prod'")
-    # One nodes row per listed node, the unreachable one included
-    nodes = dss.datasets["codeenv_nodes"]
-    assert [tuple(row) for row in nodes[["node", "default_python_env"]].itertuples(index=False)] == [
-        ("design-test", "cdp-std-py310-2026q4"),
-        ("automation-test", "cdp-std-py310-2026q4"),
-        ("automation-prod", None),
+    # One row per area: each area raises AreaReadError and the recipe records it, then reads the next one
+    assert [tuple(row) for row in prod_errors[["area", "object"]].itertuples(index=False)] == [
+        ("node", None),
+        ("codeenvs", None),
     ]
+    assert prod_errors.iloc[0]["error"].startswith("AreaReadError: Node 'automation-prod', area node")
+    assert prod_errors.iloc[1]["error"].startswith("AreaReadError: Node 'automation-prod', area codeenvs")
+    # One nodes row per listed node, the unreachable one included
+    nodes = dss.datasets["inventory_nodes"]
+    assert [tuple(row) for row in nodes[["node", "node_type", "default_python_env"]].itertuples(index=False)] == [
+        ("design-test", "DESIGN", "cdp-std-py310-2026q4"),
+        ("automation-test", "DESIGN", "cdp-std-py310-2026q4"),
+        ("automation-prod", None, None),
+    ]
+
+
+def test_node_without_admin_rights_keeps_its_code_envs(monkeypatch: pytest.MonkeyPatch) -> None:
+    dss = FakeDSS(node_list([DESIGN_NODE]))
+    dss.local_client.general_settings_error = PermissionError("403 Forbidden: admin rights required")
+    run_recipe(dss, monkeypatch)
+    errors = dss.datasets["inventory_errors"]
+    assert list(errors["area"]) == ["node", "codeenvs"]  # the node area, then the 403 env of the fake client
+    assert "cdp-std-py310-2026q4" in set(dss.datasets["codeenv_packages"]["env_name"])
 
 
 def test_local_node_alone_reads_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,7 +131,7 @@ def test_local_node_list_overrides_standard(monkeypatch: pytest.MonkeyPatch) -> 
 def test_missing_node_list_says_what_to_add(monkeypatch: pytest.MonkeyPatch) -> None:
     dss = FakeDSS({"standard": {}, "local": {}})
     error = run_recipe_expecting_node_list_error(dss, monkeypatch)
-    assert re.search(r"codeenv_inventory_nodes.*\"label\"", str(error))
+    assert re.search(r"inventory_nodes.*\"label\"", str(error))
 
 
 @pytest.mark.parametrize(

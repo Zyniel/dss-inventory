@@ -1,4 +1,4 @@
-"""Creation, build and rebuild columns of configs (.scratch/codeenv-build-dates/spec.md).
+"""Creation, build and rebuild columns of codeenv_configs (.scratch/codeenv-build-dates/spec.md).
 
 Fixtures are real snapshots of a DSS 13.4.4 Design node (tests/fixtures/dss-13.4.4/, see tests/fakes.py):
     test-codeenv-created  created, never updated: only its creation log
@@ -16,13 +16,16 @@ from typing import Any
 import pandas as pd
 import pytest
 
-import codeenv_inventory as cei
+import dss_inventory as inv
+from dss_inventory import codeenvs
+from dss_inventory.codeenvs import build_logs
 from fakes import FakeClient, FakeFolder
 
 
-def config_of(frames: cei.CodeEnvFrames, env_name: str) -> dict[str, Any]:
-    """The single configs row of an env, as a dict."""
-    selected = frames.configs[frames.configs["env_name"] == env_name]
+def config_of(inventory: inv.Inventory, env_name: str) -> dict[str, Any]:
+    """The single codeenv_configs row of an env, as a dict."""
+    configs = inventory["codeenv_configs"]
+    selected = configs[configs["env_name"] == env_name]
     assert len(selected) == 1, f"{len(selected)} configs rows for {env_name}"
     return dict(selected.iloc[0])
 
@@ -36,8 +39,8 @@ def fixture_client(case: str) -> tuple[FakeClient, str]:
 
 
 def read_config(client: FakeClient, env_name: str) -> dict[str, Any]:
-    """The configs row of an env, read by get_all_code_env_frames."""
-    return config_of(cei.get_all_code_env_frames(client, "design-dev"), env_name)
+    """The codeenv_configs row of an env, read by the code env area."""
+    return config_of(inv.CodeEnvs().read(client, "design-dev"), env_name)
 
 
 def read_fixture_env(case: str) -> dict[str, Any]:
@@ -49,8 +52,8 @@ def read_fixture_env(case: str) -> dict[str, Any]:
 def drop_last_attempt(client: FakeClient, env_name: str) -> None:
     """Cut the update log before its last attempt: DSS only appends to it, so this is the log as it stood then."""
     log_files = client.log_files[("PYTHON", env_name)]
-    update_log = log_files[cei.UPDATE_LOG_NAME]
-    log_files[cei.UPDATE_LOG_NAME] = update_log[: update_log.rindex(b"Installing from Pip requirements:")]
+    update_log = log_files[build_logs.UPDATE_LOG_NAME]
+    log_files[build_logs.UPDATE_LOG_NAME] = update_log[: update_log.rindex(b"Installing from Pip requirements:")]
 
 
 def test_creation_columns_come_from_the_creation_tag() -> None:
@@ -75,7 +78,7 @@ def shift_banner_times(client: FakeClient, env_name: str, delta: timedelta) -> N
         return match.group(1) + moved.strftime("%Y/%m/%d %H:%M:%S.%f")[:-3].encode()
 
     log_files = client.log_files[("PYTHON", env_name)]
-    log_files[cei.UPDATE_LOG_NAME] = banner_time.sub(shifted, log_files[cei.UPDATE_LOG_NAME])
+    log_files[build_logs.UPDATE_LOG_NAME] = banner_time.sub(shifted, log_files[build_logs.UPDATE_LOG_NAME])
 
 
 # The probe's rebuild started with its 'clear environment' step at 10:35:33.600, on a node whose clock is on UTC
@@ -104,7 +107,7 @@ def test_rebuild_date_stays_empty_when_the_time_zone_cannot_be_told() -> None:
     shift_banner_times(client, env_name, timedelta(minutes=7))
     config = read_config(client, env_name)
     assert pd.isna(config["last_rebuild_date"])
-    assert config["last_build_outcome"] == cei.BUILD_OUTCOME_SUCCESS  # the other build columns are still read
+    assert config["last_build_outcome"] == codeenvs.BUILD_OUTCOME_SUCCESS  # the other build columns are still read
 
 
 def test_last_build_by_names_a_user_or_an_api_key() -> None:
@@ -115,20 +118,20 @@ def test_last_build_by_names_a_user_or_an_api_key() -> None:
 
 
 def test_outcome_of_a_successful_creation_and_update() -> None:
-    assert read_fixture_env("test-codeenv-created")["last_build_outcome"] == cei.BUILD_OUTCOME_SUCCESS
-    assert read_fixture_env("test-codeenv-probed")["last_build_outcome"] == cei.BUILD_OUTCOME_SUCCESS
-    assert read_fixture_env("cdp-analytics-39")["last_build_outcome"] == cei.BUILD_OUTCOME_SUCCESS
+    assert read_fixture_env("test-codeenv-created")["last_build_outcome"] == codeenvs.BUILD_OUTCOME_SUCCESS
+    assert read_fixture_env("test-codeenv-probed")["last_build_outcome"] == codeenvs.BUILD_OUTCOME_SUCCESS
+    assert read_fixture_env("cdp-analytics-39")["last_build_outcome"] == codeenvs.BUILD_OUTCOME_SUCCESS
 
 
 def test_outcome_of_a_failed_update() -> None:
     # test-codeenv: the update with a package that does not exist (ERR_CODEENV_UPDATE_FAILED)
     client, env_name = fixture_client("test-codeenv-probed")
     drop_last_attempt(client, env_name)
-    assert read_config(client, env_name)["last_build_outcome"] == cei.BUILD_OUTCOME_FAILED
+    assert read_config(client, env_name)["last_build_outcome"] == codeenvs.BUILD_OUTCOME_FAILED
     # cdp-analytics-39: the first update from the UI, with a title line pasted into the list
     client, env_name = fixture_client("cdp-analytics-39")
     drop_last_attempt(client, env_name)
-    assert read_config(client, env_name)["last_build_outcome"] == cei.BUILD_OUTCOME_FAILED
+    assert read_config(client, env_name)["last_build_outcome"] == codeenvs.BUILD_OUTCOME_FAILED
 
 
 def definition_of(client: FakeClient, env_name: str) -> dict[str, Any]:
@@ -190,9 +193,11 @@ LOG_COLUMNS = [
 ]
 
 
-def errors_of(frames: cei.CodeEnvFrames, env_names: list[str]) -> list[str]:
-    """Error messages of the errors rows naming one of these envs (the default fake client has a 403 env)."""
-    return list(frames.errors.loc[frames.errors["env_name"].isin(env_names), "error"])
+def errors_of(inventory: inv.Inventory, env_names: list[str]) -> list[str]:
+    """Messages of the inventory_errors rows naming one of these envs (the default fake client has a 403 env)."""
+    errors = inventory["inventory_errors"]
+    named_envs = errors["object"].str.split("/", n=1).str[1]  # object is 'PYTHON/<env name>'
+    return list(errors.loc[named_envs.isin(env_names), "error"])
 
 
 def give_logs(client: FakeClient, lang: str, env_name: str, case: str) -> None:
@@ -214,13 +219,14 @@ def test_only_design_python_envs_have_their_logs_read() -> None:
     ]
     for lang, env_name in not_read:
         give_logs(client, lang, env_name, "test-codeenv-probed")
-    frames = cei.get_all_code_env_frames(client, "automation-dev", languages=["PYTHON", "R"])
+    inventory = inv.CodeEnvs(languages=["PYTHON", "R"]).read(client, "automation-dev")
     asked = {env_name for _, env_name in client.log_calls}
     assert asked.isdisjoint(env_name for _, env_name in not_read)
-    configs = frames.configs[frames.configs["env_name"].isin([env_name for _, env_name in not_read])]
+    all_configs = inventory["codeenv_configs"]
+    configs = all_configs[all_configs["env_name"].isin([env_name for _, env_name in not_read])]
     assert len(configs) >= len(not_read)
     assert configs[LOG_COLUMNS].isna().all().all()
-    assert not errors_of(frames, [env_name for _, env_name in not_read])
+    assert not errors_of(inventory, [env_name for _, env_name in not_read])
 
 
 def test_creation_columns_of_an_automation_env() -> None:
@@ -232,7 +238,7 @@ def test_creation_columns_of_an_automation_env() -> None:
         "lastModifiedOn": 1796083200000,  # 2026-12-01 00:00 UTC: 1767225600 s (2026-01-01) + 334 days
         "lastModifiedBy": {"login": "deployer"},
     }
-    config = config_of(cei.get_all_code_env_frames(client, "automation-dev"), "auto_single")
+    config = config_of(inv.CodeEnvs().read(client, "automation-dev"), "auto_single")
     assert config["created_date"] == pd.Timestamp("2026-12-01 00:00:00")
     assert config["created_by"] == "deployer"
 
@@ -241,20 +247,20 @@ def test_env_with_no_build_log_has_empty_log_columns_and_no_error() -> None:
     # never_built: a Design env DSS never built, so its log list has no build log
     client = FakeClient()
     client.logs[("PYTHON", "never_built")] = [{"name": "someOther.log", "lastModified": 1795100000000}]
-    frames = cei.get_all_code_env_frames(client, "design-dev")
-    assert pd.isna(pd.Series(config_of(frames, "never_built"))[LOG_COLUMNS]).all()
-    assert not errors_of(frames, ["never_built"])
+    inventory = inv.CodeEnvs().read(client, "design-dev")
+    assert pd.isna(pd.Series(config_of(inventory, "never_built"))[LOG_COLUMNS]).all()
+    assert not errors_of(inventory, ["never_built"])
 
 
 LOG_ERROR = "Cannot read the build logs (build columns left empty): "
 
 
-def assert_rows_kept_with_empty_log_columns(frames: cei.CodeEnvFrames, env_name: str) -> None:
+def assert_rows_kept_with_empty_log_columns(inventory: inv.Inventory, env_name: str) -> None:
     """The env keeps its configs row (creation columns included) and its packages rows; the log columns are empty."""
-    config = pd.Series(config_of(frames, env_name))
+    config = pd.Series(config_of(inventory, env_name))
     assert config[LOG_COLUMNS].isna().all()
     assert config["created_by"] == "admin"
-    assert (frames.packages["env_name"] == env_name).any()
+    assert (inventory["codeenv_packages"]["env_name"] == env_name).any()
 
 
 @pytest.mark.parametrize(
@@ -268,30 +274,30 @@ def test_unreadable_log_keeps_the_env_and_adds_an_error_row(failing_call: str, e
     client, env_name = fixture_client("test-codeenv-probed")
     errors = client.list_logs_errors if failing_call == "list_logs" else client.get_log_errors
     errors[("PYTHON", env_name)] = error
-    frames = cei.get_all_code_env_frames(client, "design-dev")
-    assert_rows_kept_with_empty_log_columns(frames, env_name)
-    assert errors_of(frames, [env_name]) == [LOG_ERROR + message]
+    inventory = inv.CodeEnvs().read(client, "design-dev")
+    assert_rows_kept_with_empty_log_columns(inventory, env_name)
+    assert errors_of(inventory, [env_name]) == [LOG_ERROR + message]
 
 
 def test_log_with_no_banner_keeps_the_env_and_adds_an_error_row() -> None:
     client, env_name = fixture_client("test-codeenv-probed")
-    client.log_files[("PYTHON", env_name)][cei.UPDATE_LOG_NAME] = b"Collecting six\nSuccessfully installed six\n"
-    frames = cei.get_all_code_env_frames(client, "design-dev")
-    assert_rows_kept_with_empty_log_columns(frames, env_name)
-    assert errors_of(frames, [env_name]) == [
-        LOG_ERROR + f"ValueError: No step banner found in {cei.UPDATE_LOG_NAME}: not a build log DSS wrote"
+    client.log_files[("PYTHON", env_name)][build_logs.UPDATE_LOG_NAME] = b"Collecting six\nSuccessfully installed six\n"
+    inventory = inv.CodeEnvs().read(client, "design-dev")
+    assert_rows_kept_with_empty_log_columns(inventory, env_name)
+    assert errors_of(inventory, [env_name]) == [
+        LOG_ERROR + f"ValueError: No step banner found in {build_logs.UPDATE_LOG_NAME}: not a build log DSS wrote"
     ]
 
 
 def test_one_env_read_gets_the_same_columns_and_reports_log_errors() -> None:
     client, env_name = fixture_client("cdp-analytics-39")
-    all_envs = cei.get_all_code_env_frames(client, "design-dev")
-    one_env = cei.get_code_env_frames(client, env_name, node_label="design-dev")
-    assert list(one_env.configs.columns) == list(all_envs.configs.columns)
+    all_envs = inv.CodeEnvs().read(client, "design-dev")
+    one_env = codeenvs.read_one(client, env_name, node_label="design-dev")
+    assert list(one_env["codeenv_configs"].columns) == list(all_envs["codeenv_configs"].columns)
     assert config_of(one_env, env_name) == config_of(all_envs, env_name)
 
     client.get_log_errors[("PYTHON", env_name)] = PermissionError("403 Forbidden")
-    one_env = cei.get_code_env_frames(client, env_name, node_label="design-dev")  # does not raise
+    one_env = codeenvs.read_one(client, env_name, node_label="design-dev")  # does not raise
     assert pd.Series(config_of(one_env, env_name))[LOG_COLUMNS].isna().all()
     assert errors_of(one_env, [env_name]) == [LOG_ERROR + "PermissionError: 403 Forbidden"]
 
@@ -307,22 +313,23 @@ def date_dtypes(configs: pd.DataFrame) -> list[str]:
 def test_date_columns_stay_dates_when_empty() -> None:
     naive_dates = ["datetime64[ns]"] * len(DATE_COLUMNS)
     # The default fake envs have no creation tag and no build log: every date is missing
-    no_dates = cei.get_all_code_env_frames(FakeClient(), "design-dev")
-    assert no_dates.configs[DATE_COLUMNS].isna().all().all()
-    assert date_dtypes(no_dates.configs) == naive_dates
-    assert date_dtypes(cei.CodeEnvFrames().configs) == naive_dates  # no row at all
-    with_dates = cei.get_all_code_env_frames(fixture_client("test-codeenv-probed")[0], "design-dev")
-    merged = cei.CodeEnvFrames.concat([no_dates, with_dates, cei.error_frames("down", "unreachable")])
-    assert date_dtypes(merged.configs) == naive_dates
-    assert date_dtypes(cei.CodeEnvFrames.concat([]).configs) == naive_dates
+    no_dates = inv.CodeEnvs().read(FakeClient(), "design-dev")
+    assert no_dates["codeenv_configs"][DATE_COLUMNS].isna().all().all()
+    assert date_dtypes(no_dates["codeenv_configs"]) == naive_dates
+    assert date_dtypes(codeenvs.CONFIGS_TABLE.frame([])) == naive_dates  # no row at all
+    with_dates = inv.CodeEnvs().read(fixture_client("test-codeenv-probed")[0], "design-dev")
+    failed = inv.Inventory.from_error("down", inv.CodeEnvs(), "unreachable")
+    merged = inv.Inventory.concat([no_dates, with_dates, failed])
+    assert date_dtypes(merged["codeenv_configs"]) == naive_dates
+    assert date_dtypes(inv.Inventory.concat([failed])["codeenv_configs"]) == naive_dates  # empty parts only
 
 
 def test_excel_workbook_holds_the_dates() -> None:
     client, env_name = fixture_client("test-codeenv-probed")
     client.envs[("PYTHON", "never_built")] = FakeClient().envs[("PYTHON", "never_built")]  # every date missing
     folder = FakeFolder()
-    written = cei.write_excel(cei.get_all_code_env_frames(client, "design-dev"), folder)
-    configs = pd.read_excel(io.BytesIO(folder.files[written]), sheet_name="configs")
+    written = inv.write_excel(inv.CodeEnvs().read(client, "design-dev"), folder)
+    configs = pd.read_excel(io.BytesIO(folder.files[written]), sheet_name="codeenv_configs")
     probed = configs[configs["env_name"] == env_name].iloc[0]
     assert probed["last_rebuild_date"] == PROBE_REBUILD
     assert configs.loc[configs["env_name"] == "never_built", DATE_COLUMNS].isna().all().all()

@@ -80,7 +80,8 @@ class FakeCodeEnv:
 
 
 class FakeClient:
-    """Mimics list_code_envs(), get_code_env(lang, name) (settings and logs) and get_general_settings()."""
+    """Mimics list_code_envs(), get_code_env(lang, name) (settings and logs), get_instance_info() and
+    get_general_settings()."""
 
     def __init__(self) -> None:
         # Set to an exception to make list_code_envs() fail, as when the node is down or the key is wrong.
@@ -98,6 +99,9 @@ class FakeClient:
         # for an API key without admin rights.
         self.general_settings: dict[str, Any] = {"codeEnvs": {"defaultPythonEnv": "cdp-std-py310-2026q4"}}
         self.general_settings_error: Exception | None = None
+        # What get_instance_info() serves. Set instance_info_error to make it fail, as when the node is down.
+        self.instance_info: dict[str, Any] = {"nodeId": "dss-test", "nodeName": "Test node", "nodeType": "DESIGN"}
+        self.instance_info_error: Exception | None = None
         self.envs: dict[tuple[str, str], dict[str, Any] | None] = {
             ("PYTHON", "cdp-std-py310-2026q4"): {
                 "deploymentMode": "DESIGN_MANAGED",
@@ -201,11 +205,27 @@ class FakeClient:
             self.log_files[key][entry["name"]] = (case_dir / entry["name"]).read_bytes()
         return name
 
+    def get_instance_info(self) -> FakeInstanceInfo:
+        if self.instance_info_error is not None:
+            raise self.instance_info_error
+        return FakeInstanceInfo(self.instance_info)
+
     def get_general_settings(self) -> FakeSettings:
         # dataikuapi reads the settings when it creates the handle, so a missing right fails on this call
         if self.general_settings_error is not None:
             raise self.general_settings_error
         return FakeSettings(self.general_settings)
+
+
+class FakeInstanceInfo:
+    """Mimics DSSInstanceInfo of dataikuapi 13.2.4: node_type reads nodeType."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        self.data = data
+
+    @property
+    def node_type(self) -> Any:
+        return self.data["nodeType"]
 
 
 class FakeFolder:

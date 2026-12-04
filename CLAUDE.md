@@ -22,10 +22,11 @@ https://claude.ai/artifact/13GwJ4wrvebur5s8G5CUXt
 src/dss_inventory/               The library: a package copied by hand into a DSS project library (ADR 0004).
                                  codeenvs/ reads code envs; node.py the node's own row; inventory.py the tables
                                  and errors; outputs.py the datasets, CSV and Excel files.
-dss/recipe_codeenv_inventory.py  Python recipe pasted into DSS: all nodes -> 5 datasets (+ optional folder).
-dss/recipe_codeenv_inventory_local.py  Same outputs for the local node only: no node list, no secrets.
+examples/dss/recipe_inventory.py  Example of use, a Python recipe pasted into DSS: listed nodes -> 5 datasets
+                                 (+ optional folder). Not the library: the node list, secrets and clients live here.
+examples/dss/recipe_inventory_local.py  Same outputs for the local node only: no node list, no secrets.
 tests/                           pytest: fakes.py (fake DSS client, folder, and the DSS a recipe runs in), conftest.py,
-                                 tests; test_recipe*.py run each recipe whole against fake dataiku modules.
+                                 tests; test_recipe*.py run each example recipe whole against fake dataiku modules.
 tests/fixtures/dss-13.4.4/       Definitions and build logs of three envs, the exact bytes a DSS 13.4.4 node served.
 scripts/check.py                 Every check a change must pass; .githooks/pre-commit runs it.
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
@@ -62,7 +63,7 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
   dependencies (`packaging` comes with DSS's core packages, to check on 13.2.4), `openpyxl` is optional, and it has
   no CLI or client factory (both were removed on purpose).
 - **The library reads the node behind the client it is given** (ADR 0002). It has no code that chooses nodes or
-  handles their URLs and API keys: the recipe owns the node list and builds the clients.
+  handles their URLs and API keys: the caller (an example recipe) owns the node list and builds the clients.
 - **Python 3.9.** Annotations may use `X | Y` thanks to `from __future__ import annotations` (a required import);
   runtime code may not. The 3.9 test run and the gate catch the rest.
 - **pandas 1.3.5 to 2.2.** Recipes can run in older code envs. Filter out empty frames before `pd.concat`
@@ -72,7 +73,7 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
   Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
   never use `get_path()` (local filesystem folders only).
 - API keys and hostnames stay out of the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from
-  the environment. The DSS recipe reads its node list from the project variable `codeenv_inventory_nodes`
+  the environment. The node-list example recipe reads its node list from the project variable `inventory_nodes`
   (JSON list of `{"label", "url", "secret"}`, `url` null for the node running the recipe) and remote-node
   keys from the running user's secrets.
 

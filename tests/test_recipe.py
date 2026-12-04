@@ -1,4 +1,4 @@
-"""Tests of the DSS recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules (tests/fakes.py).
+"""Tests of the node-list example recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules.
 
 The recipe owns the node list (docs/adr/0002), so these tests also cover read_node_list and its checks.
 """
@@ -16,8 +16,8 @@ import pytest
 import dss_inventory as inv
 from fakes import FakeClient, FakeDSS
 
-RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory.py"
-NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
+RECIPE_PATH = Path(__file__).resolve().parents[1] / "examples" / "dss" / "recipe_inventory.py"
+NODE_LIST_VARIABLE = "inventory_nodes"
 OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "inventory_nodes", "inventory_errors"}
 DESIGN_NODE = {"label": "design-test", "url": None, "secret": None}
 AUTOMATION_NODE = {"label": "automation-test", "url": "https://automation-test.example:11200", "secret": "DSS_KEY_AUTO"}
@@ -131,7 +131,7 @@ def test_local_node_list_overrides_standard(monkeypatch: pytest.MonkeyPatch) -> 
 def test_missing_node_list_says_what_to_add(monkeypatch: pytest.MonkeyPatch) -> None:
     dss = FakeDSS({"standard": {}, "local": {}})
     error = run_recipe_expecting_node_list_error(dss, monkeypatch)
-    assert re.search(r"codeenv_inventory_nodes.*\"label\"", str(error))
+    assert re.search(r"inventory_nodes.*\"label\"", str(error))
 
 
 @pytest.mark.parametrize(

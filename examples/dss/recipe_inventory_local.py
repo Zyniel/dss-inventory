@@ -1,7 +1,7 @@
-"""DSS Python recipe: inventory of the node running it (the node and its code envs), no node list, no secrets.
+"""Example DSS Python recipe: inventory of the node running it (the node and its code envs), no node list or secrets.
 
 The quickest way to try the inventory, or to run it where one node is enough. It writes the same five datasets as
-recipe_codeenv_inventory.py, which reads several nodes in one run: switch to it to add remote nodes.
+recipe_inventory.py, which reads several nodes in one run: switch to it to add remote nodes.
 
 Setup
     1. Copy the folder src/dss_inventory/ into the project library (Libraries > lib/python/dss_inventory/).

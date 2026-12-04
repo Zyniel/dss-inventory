@@ -54,13 +54,13 @@ required-imports = ["from __future__ import annotations"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D"]
 "scripts/**" = ["T20"]
-"dss/**" = ["T20"]
+"examples/**" = ["T20"]
 
 [tool.mypy]
 # Recent mypy only targets 3.10+; Python 3.9 compatibility is covered by ruff (target py39)
 # and by running the tests on 3.9.
 strict = true
-files = ["src", "scripts", "dss"]
+files = ["src", "scripts", "examples"]
 mypy_path = "src"
 
 # Untyped third-party packages only, never a global ignore: pandas ships no stubs,

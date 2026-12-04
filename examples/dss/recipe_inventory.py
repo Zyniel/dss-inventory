@@ -1,10 +1,12 @@
-"""DSS Python recipe: inventory of one or several DSS nodes (the node itself and its code envs).
+"""Example DSS Python recipe: inventory of one or several DSS nodes, each node and its code envs.
+
+An example of use of dss_inventory, not part of it: adapt the areas, datasets and report folder as needed.
 
 Setup
     1. Copy the folder src/dss_inventory/ into the project library (Libraries > lib/python/dss_inventory/).
     2. Create a Python recipe with no input and 5 dataset outputs:
        codeenv_packages, codeenv_configs, codeenv_permissions, inventory_nodes, inventory_errors.
-    3. List the nodes to read in the project variable codeenv_inventory_nodes
+    3. List the nodes to read in the project variable inventory_nodes
        (Project > ... > Variables), url null for the node running this recipe:
        see NODE_LIST_EXAMPLE below.
     4. For remote nodes, store each node's API key as a user secret
@@ -67,7 +69,7 @@ CSV_INCLUDE_BOM = False  # True if people open the CSVs in Excel by double-click
 # Node list: which DSS nodes this recipe reads (project variable)
 # ---------------------------------------------------------------------------
 
-NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
+NODE_LIST_VARIABLE = "inventory_nodes"
 NODE_KEYS = ("label", "url", "secret")  # the keys of one node entry
 NODE_LIST_EXAMPLE = (
     '[{"label": "design-dev", "url": null, "secret": null}, '
@@ -76,7 +78,7 @@ NODE_LIST_EXAMPLE = (
 
 
 class NodeListError(ValueError):
-    """The node list (project variable codeenv_inventory_nodes) is missing or invalid."""
+    """The node list (project variable inventory_nodes) is missing or invalid."""
 
 
 @dataclass(frozen=True)
@@ -139,7 +141,7 @@ def read_node_spec(entry: Any, position: int) -> NodeSpec:
 
 
 def read_node_list(project_variables: dict[str, Any]) -> list[NodeSpec]:
-    """Nodes listed in the project variable codeenv_inventory_nodes.
+    """Nodes listed in the project variable inventory_nodes.
 
     Args:
         project_variables: What DSSProject.get_variables() returns, {"standard": {...}, "local": {...}}.

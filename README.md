@@ -16,14 +16,15 @@ its latest build log); no usage lookup.
    `lib/python/dss_inventory/` (`Libraries`): create the folders, then each file with its content.
 2. Create a Python recipe with no input and 5 dataset outputs
    (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `inventory_nodes`, `inventory_errors`)
-   and paste one of the two recipes into it:
-   - `dss/recipe_codeenv_inventory_local.py` reads the node running the recipe, with no node list and no user
+   and paste one of the two example recipes of `examples/dss/` into it. They are examples of use, not part of the
+   library: adapt them (areas, dataset names, report folder) as the project needs.
+   - `recipe_inventory_local.py` reads the node running the recipe, with no node list and no user
      secrets. Set `NODE_LABEL` in it (the node's name in the `node` column) and skip step 3.
-   - `dss/recipe_codeenv_inventory.py` reads every node of a node list (step 3).
-3. With the node-list recipe, list the nodes to read in the project variable `codeenv_inventory_nodes`
+   - `recipe_inventory.py` reads every node of a node list (step 3).
+3. With the node-list recipe, list the nodes to read in the project variable `inventory_nodes`
    (`url` null for the node running the recipe):
    ```json
-   {"codeenv_inventory_nodes": [
+   {"inventory_nodes": [
      {"label": "design-dev", "url": null, "secret": null},
      {"label": "automation-dev", "url": "https://automation-dev:11200", "secret": "DSS_KEY_AUTOMATION_DEV"}
    ]}

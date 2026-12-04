@@ -1,6 +1,6 @@
 # Platform inventory: review of the code env module, and its restructuring into a package
 
-Status: ready-for-agent
+Status: resolved
 
 Reviewed at b555ad9. The decisions below were grilled on 2026-12-04 and are settled; the migration plan follows from
 them.

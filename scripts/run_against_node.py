@@ -1,7 +1,7 @@
 """Run the inventory against a live DSS node from a workstation, and write the Excel + CSV report.
 
 Development and validation tool only: in production the inventory runs inside DSS
-(dss/recipe_codeenv_inventory.py).
+(examples/dss/recipe_inventory.py).
 
     $env:DKU_DSS_URL = "https://<node>:<port>"      # PowerShell
     $env:DKU_API_KEY = "<admin or 'Manage all code envs' key>"

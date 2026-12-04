@@ -1,4 +1,4 @@
-"""Tests of the local-node recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules
+"""Tests of the local-node example recipe, run whole as DSS runs it, against fake dataiku and dataikuapi modules
 (tests/fakes.py).
 """
 
@@ -14,7 +14,7 @@ import pytest
 import dss_inventory as inv
 from fakes import FakeDSS
 
-RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory_local.py"
+RECIPE_PATH = Path(__file__).resolve().parents[1] / "examples" / "dss" / "recipe_inventory_local.py"
 OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "inventory_nodes", "inventory_errors"}
 
 

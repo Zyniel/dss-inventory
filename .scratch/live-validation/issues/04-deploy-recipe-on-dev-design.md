@@ -3,9 +3,10 @@
 Status: ready-for-human
 Blocked by: 01
 
-Follow README.md, "Use it in DSS": copy the package into the project library, create the recipe with its five
-dataset outputs, set the project variable `codeenv_inventory_nodes`, store each remote node's API key as a user
-secret, run the recipe. The recipe has not run in DSS since the node list moved to a project variable.
+Follow README.md, "Use it in DSS": copy `src/dss_inventory/` by hand into the project library, create the recipe
+from `examples/dss/recipe_inventory.py` with its five dataset outputs, set the project variable `inventory_nodes`
+(renamed from `codeenv_inventory_nodes`), store each remote node's API key as a user secret, run the recipe. The
+recipe has not run in DSS since the node list moved to a project variable, nor since the package restructuring.
 
 Start with the node running the recipe alone (`"url": null`), then add the other nodes one by one.
 

@@ -29,7 +29,7 @@ goes on with the next area and node, which keeps this ADR's outcome for a node t
   an error row, not a failed job. Telling a rejected key apart would rely on HTTP statuses that `dataikuapi`
   13.2.4 does not expose (its `DataikuException` keeps only the DSS error type and message). A missing secret
   still fails the job.
-- The local-node recipe (`dss/recipe_codeenv_inventory_local.py`) reads a single node, so an `AreaReadError`
+- The local-node recipe (`examples/dss/recipe_inventory_local.py`) reads a single node, so an `AreaReadError`
   fails the job: there is no other node to inventory, and on the node running the recipe an unreadable env list
   points to a setup problem (missing rights). An env that cannot be read or parsed is still an error row there.
 - A broad `except Exception` that does not re-raise carries `# noqa: BLE001 - <reason>` (ruff rule BLE is enabled

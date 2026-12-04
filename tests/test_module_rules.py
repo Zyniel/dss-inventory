@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = ROOT / "src" / "dss_inventory"
 PACKAGE_PATHS = sorted(PACKAGE_DIR.rglob("*.py"))
 README_PATH = ROOT / "README.md"
-ENTRY_POINT_PATHS = sorted([*(ROOT / "scripts").glob("*.py"), *(ROOT / "dss").glob("*.py")])
+ENTRY_POINT_PATHS = sorted([*(ROOT / "scripts").glob("*.py"), *(ROOT / "examples").rglob("*.py")])
 # The only third-party packages the library may import at load time (it runs in any DSS code env), besides itself
 MODULE_RUNTIME_DEPENDENCIES = {"pandas", "packaging"}
 # dataiku exists only inside DSS: the library imports it in this function of this file, when a dataset is written

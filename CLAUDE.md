@@ -83,6 +83,8 @@ Verified (docs, community, API client source):
   `desc.corePackagesSet`, `desc.installJupyterSupport`, `desc.owner`, top-level `permissions`
   (`group`, `use`, `update`, `manageUsers`) and `usableByAll`.
 - Instance default env: general settings `codeEnvs.defaultPythonEnv`.
+- Node type: `client.get_instance_info().node_type` (`nodeType` of `GET /instance-info`): `DESIGN`, `AUTOMATION` or
+  `DEPLOYER`.
 - `dataikuapi` 13.2.4 raises `DataikuException` on HTTP errors (403, unknown env) but plain `requests`
   exceptions when a node cannot be reached; the library wraps both (`AreaReadError`, `CodeEnvReadError`).
 - `project.get_variables()` returns `{"standard": {...}, "local": {...}}` with JSON types kept (a list stays
@@ -110,6 +112,8 @@ Verified on a live DSS 13.4.4 Design node (2026-12-04, `.scratch/codeenv-build-d
 - The value stored for the "Pandas 2.2" core package set (expected `PANDAS22`).
 - The 13.4.4 log facts above, on 13.2.4; Automation and R env logs (not read by the module); the rights a non-admin
   user needs to read logs; whether container image builds write to the update log.
+- `get_instance_info()` needs no admin rights (the node area fails on the general settings for a non-admin user
+  anyway).
 
 ## Status
 

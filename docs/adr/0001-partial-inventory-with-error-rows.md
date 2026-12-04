@@ -9,8 +9,8 @@ per-env read and parse fail the job, so a misconfiguration cannot hide behind a 
 
 **Amended 2026-12-04** (the package, `.scratch/platform-inventory-package/spec.md`): the library absorbs only the
 failure of one object, written as an error row with its `area` and `object` (`PYTHON/<env name>`): a code env, its
-build log, the node default env. An area of a node that cannot be read (its listing refused, the node down) raises
-`AreaReadError`, and `read_node` reads no area after it. The library has no node list (ADR 0002), so whether a
+build log. An area of a node that cannot be read (its listing refused, any call of the node area refused, the node
+down) raises `AreaReadError`, and `read_node` reads no area after it. The library has no node list (ADR 0002), so whether a
 failed area hides the rest is the caller's decision: the node-list recipe records it with `Inventory.from_error` and
 goes on with the next area and node, which keeps this ADR's outcome for a node that cannot be reached.
 

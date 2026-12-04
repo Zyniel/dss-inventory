@@ -10,8 +10,9 @@ Setup
     4. For remote nodes, store each node's API key as a user secret
        (Profile > Credentials > Other credentials) under the name given in "secret".
     5. Run it as a user (or a scenario "Run as" user) who is admin or has
-       "Manage all code envs" on every listed node. Without admin rights a node's default env
-       stays empty in inventory_nodes, with a row in inventory_errors.
+       "Manage all code envs" on every listed node. Without admin rights the node area of each node
+       fails (a row in inventory_errors, the node's row in inventory_nodes with its label only),
+       and its code envs are still read.
     6. Optional: add a managed folder output and set REPORT_FOLDER to its name or id
        to also get an Excel workbook and CSV files, one sub-folder per run date.
        The CSVs are UTF-8 without a BOM; set CSV_INCLUDE_BOM to True if people open them
@@ -30,8 +31,9 @@ installed_version and status. Pivot it with a Pivot recipe
 (rows: package, columns: env_name, value: installed_version).
 codeenv_permissions: one row per code env x grantee (owner, everyone, group, user)
 with can_use / can_update / can_manage_users.
-inventory_nodes: one row per listed node, with default_python_env: the code env its projects get
-when they choose none, BUILTIN for DSS's built-in env, empty when it could not be read.
+inventory_nodes: one row per listed node, with node_type (DESIGN, AUTOMATION, DEPLOYER) and default_python_env:
+the code env its projects get when they choose none, BUILTIN for DSS's built-in env; both empty when the node area
+could not be read.
 
 Each table is written to the dataset of the same name; write_dss_datasets(inventory, {"codeenv_packages": "..."})
 writes chosen tables to other datasets.

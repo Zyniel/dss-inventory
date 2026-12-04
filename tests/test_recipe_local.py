@@ -38,8 +38,8 @@ def test_recipe_reads_the_node_running_it(monkeypatch: pytest.MonkeyPatch) -> No
     assert dss.local_client.auth_info_calls == 0
     assert dss.remote_keys == {}
     nodes = dss.datasets["inventory_nodes"]
-    assert [tuple(row) for row in nodes[["node", "default_python_env"]].itertuples(index=False)] == [
-        (node_label, "cdp-std-py310-2026q4")
+    assert [tuple(row) for row in nodes[["node", "node_type", "default_python_env"]].itertuples(index=False)] == [
+        (node_label, "DESIGN", "cdp-std-py310-2026q4")
     ]
 
 
@@ -51,9 +51,11 @@ def test_unreadable_env_stays_an_error_row(monkeypatch: pytest.MonkeyPatch) -> N
     assert "cdp-std-py310-2026q4" in set(dss.datasets["codeenv_packages"]["env_name"])
 
 
-def test_unreadable_env_list_fails_the_job(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("failing_call", ["list_error", "general_settings_error"])
+def test_unreadable_area_fails_the_job(failing_call: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The code env list, or the general settings for a user without admin rights
     dss = FakeDSS()
-    dss.local_client.list_error = PermissionError("403 Forbidden")
+    setattr(dss.local_client, failing_call, PermissionError("403 Forbidden"))
     with pytest.raises(inv.AreaReadError, match="local"):
         run_recipe(dss, monkeypatch)
     assert dss.datasets == {}

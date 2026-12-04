@@ -540,15 +540,12 @@ def test_permissions_env_without_grants_has_no_rows(inventory: inv.Inventory) ->
 STD_ENV = "cdp-std-py310-2026q4"  # the node default env of FakeClient
 
 
-def node_area_errors(inventory: inv.Inventory) -> pd.DataFrame:
-    """Rows of inventory_errors written by the node area."""
-    errors = inventory["inventory_errors"]
-    return errors[errors["area"] == "node"]
+NODE_COLUMNS = ["node", "node_type", "default_python_env"]
 
 
-def test_nodes_name_the_node_default_env(inventory: inv.Inventory) -> None:
-    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", STD_ENV)]
-    assert node_area_errors(inventory).empty
+def test_nodes_give_the_node_type_and_default_env(inventory: inv.Inventory) -> None:
+    assert records(inventory["inventory_nodes"], NODE_COLUMNS) == [("design-test", "DESIGN", STD_ENV)]
+    assert inventory["inventory_errors"][inventory["inventory_errors"]["area"] == "node"].empty
 
 
 @pytest.mark.parametrize(
@@ -560,32 +557,44 @@ def test_node_without_default_env_gives_the_builtin_env(general_settings: dict[s
     client = FakeClient()
     client.general_settings = general_settings
     inventory = inv.Node().read(client, "design-test")
-    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", "BUILTIN")]
+    assert records(inventory["inventory_nodes"], NODE_COLUMNS) == [("design-test", "DESIGN", "BUILTIN")]
 
 
-def test_unreadable_node_default_env_is_an_error_row() -> None:
+def test_unreadable_node_default_env_raises_area_read_error() -> None:
     client = FakeClient()
     client.general_settings_error = PermissionError("403 Forbidden: admin rights required")
-    inventory = inv.read_node(client, "design-test", [inv.Node(), inv.CodeEnvs()])
+    with pytest.raises(inv.AreaReadError, match=r"design-test.*area node.*default env.*admin.*PermissionError: 403"):
+        inv.Node().read(client, "design-test")
+    # read_node stops at the first area that raises: the caller decides whether to read the next one
+    with pytest.raises(inv.AreaReadError):
+        inv.read_node(client, "design-test", [inv.Node(), inv.CodeEnvs()])
 
-    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", None)]
-    errors = node_area_errors(inventory)
-    assert records(errors, ["node", "object"]) == [("design-test", None)]
-    assert re.search(r"node default env.*admin.*PermissionError: 403", errors.iloc[0]["error"])
-    assert "legacy_py39" in set(inventory["codeenv_configs"]["env_name"])  # the next area is still read
+
+def test_unreachable_node_raises_area_read_error() -> None:
+    client = FakeClient()
+    client.instance_info_error = ConnectionError("Max retries exceeded")
+    with pytest.raises(inv.AreaReadError, match=r"design-test.*area node.*instance info.*ConnectionError") as caught:
+        inv.Node().read(client, "design-test")
+    assert isinstance(caught.value.__cause__, ConnectionError)
 
 
 @pytest.mark.parametrize(
-    "general_settings",
-    [{"codeEnvs": "PYTHON"}, {"codeEnvs": {"defaultPythonEnv": {"envName": STD_ENV}}}],
-    ids=["code_envs_is_a_string", "default_is_an_object"],
+    ("general_settings", "node_type"),
+    [
+        ({"codeEnvs": "PYTHON"}, "DESIGN"),
+        ({"codeEnvs": {"defaultPythonEnv": {"envName": STD_ENV}}}, "DESIGN"),
+        ({}, None),
+        ({}, ""),
+    ],
+    ids=["code_envs_is_a_string", "default_is_an_object", "node_type_null", "node_type_empty"],
 )
-def test_unexpected_general_settings_are_an_error_row(general_settings: dict[str, Any]) -> None:
+def test_unexpected_node_answers_raise_area_read_error(general_settings: dict[str, Any], node_type: Any) -> None:
     client = FakeClient()
     client.general_settings = general_settings
-    inventory = inv.Node().read(client, "design-test")
-    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", None)]
-    assert len(node_area_errors(inventory)) == 1
+    client.instance_info["nodeType"] = node_type
+    with pytest.raises(inv.AreaReadError, match="design-test") as caught:
+        inv.Node().read(client, "design-test")
+    assert isinstance(caught.value.__cause__, (TypeError, AttributeError))  # chained to the parse error
 
 
 def test_code_env_area_does_not_read_the_node() -> None:
@@ -621,10 +630,10 @@ def test_concat_two_nodes_and_a_failed_node() -> None:
         ("codeenvs", None, "not read: the node failed"),
     ]
     # The failed node keeps its nodes row, its default env unknown
-    assert records(merged["inventory_nodes"], ["node", "default_python_env"]) == [
-        ("design", STD_ENV),
-        ("automation", STD_ENV),
-        ("prod", None),
+    assert records(merged["inventory_nodes"], NODE_COLUMNS) == [
+        ("design", "DESIGN", STD_ENV),
+        ("automation", "DESIGN", STD_ENV),
+        ("prod", None, None),
     ]
     assert_tables_keep_their_columns(merged)
 

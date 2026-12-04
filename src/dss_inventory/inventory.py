@@ -31,7 +31,7 @@ class InventoryError(Exception):
 
 
 class AreaReadError(InventoryError):
-    """An area of a node could not be read: its listing failed (node down, wrong API key, missing rights)."""
+    """An area of a node could not be read: its listing or a node call failed (node down, wrong key, missing rights)."""
 
 
 class UnknownTableError(InventoryError, ValueError):
@@ -102,8 +102,9 @@ class Table:
         return frame
 
 
-# One row per node: the node default env for Python, the code env its projects get when they choose none.
-NODES_TABLE = Table("inventory_nodes", ("node", "default_python_env"))
+# One row per node: its type (DESIGN, AUTOMATION or DEPLOYER) and the node default env for Python, the code env its
+# projects get when they choose none.
+NODES_TABLE = Table("inventory_nodes", ("node", "node_type", "default_python_env"))
 # One row per object (a code env), or per area of a node, that could not be read. object is empty for an area.
 ERRORS_TABLE = Table("inventory_errors", ("node", "area", "object", "error"))
 
@@ -143,7 +144,7 @@ class Area(Protocol):
         """Read this area of the node behind the client: its tables and the errors table.
 
         Raises:
-            AreaReadError: The area cannot be read (its listing failed).
+            AreaReadError: The area cannot be read (its listing or a node call failed).
         """
         ...
 

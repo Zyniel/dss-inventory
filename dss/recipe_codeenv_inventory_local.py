@@ -9,7 +9,8 @@ Setup
        codeenv_packages, codeenv_configs, codeenv_permissions, inventory_nodes, inventory_errors.
     3. Set NODE_LABEL below to the name this node gets in the node column, e.g. "design-dev".
     4. Run it as a user (or a scenario "Run as" user) who is admin or has "Manage all code envs".
-       Without admin rights the node's default env stays empty in inventory_nodes, with a row in inventory_errors.
+       Without admin rights the node area fails the job: remove inv.Node() from AREAS to read the code envs only
+       (inventory_nodes is then not written).
     5. Optional: add a managed folder output and set REPORT_FOLDER to its name or id
        to also get an Excel workbook and CSV files, one sub-folder per run date.
        The CSVs are UTF-8 without a BOM; set CSV_INCLUDE_BOM to True if people open them
@@ -20,8 +21,8 @@ goes on. An area that cannot be read (AreaReadError, e.g. the code env list) fai
 recipe it points to a setup problem such as missing rights.
 
 codeenv_packages: one row per code env (x version) x package, with requested_spec, installed_version and status.
-inventory_nodes: one row, with default_python_env: the code env projects get when they choose none,
-BUILTIN for DSS's built-in env, empty when it could not be read.
+inventory_nodes: one row, with node_type (DESIGN, AUTOMATION, DEPLOYER) and default_python_env: the code env
+projects get when they choose none, BUILTIN for DSS's built-in env.
 """
 
 from __future__ import annotations
@@ -41,6 +42,9 @@ NODE_LABEL = "local"
 # Code env languages to read: add "R" to include R code envs
 LANGUAGES = ["PYTHON"]
 
+# The areas read, in order: the node's own row (admin rights needed), then its code envs
+AREAS: list[inv.Area] = [inv.Node(), inv.CodeEnvs(languages=LANGUAGES)]
+
 # Managed folder output for the Excel + CSV snapshot, by name or id (e.g. "codeenv_reports"); None for none
 REPORT_FOLDER = None
 
@@ -48,7 +52,7 @@ REPORT_FOLDER = None
 CSV_INCLUDE_BOM = False
 
 
-inventory = inv.read_node(dataiku.api_client(), NODE_LABEL, [inv.Node(), inv.CodeEnvs(languages=LANGUAGES)])
+inventory = inv.read_node(dataiku.api_client(), NODE_LABEL, AREAS)
 inv.write_dss_datasets(inventory)  # each table to the dataset of the same name
 
 if REPORT_FOLDER:

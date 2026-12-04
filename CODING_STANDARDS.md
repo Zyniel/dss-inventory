@@ -31,8 +31,8 @@ the issue asks for it, and then README.md changes with it.
 
 - `read_node(client, node_label, areas)`: reads the areas of the node behind the client, in order, and returns one
   `Inventory`. **Raises** `AreaReadError` when an area cannot be read; the areas after it are not read.
-- Areas: `Node()` fills `inventory_nodes` with the node default env (admin rights needed; otherwise the value is
-  empty and an `inventory_errors` row says why). `CodeEnvs(languages=("PYTHON",), name_pattern=None,
+- Areas: `Node()` fills `inventory_nodes` with the node type and default env; **raises** `AreaReadError` when a
+  call is refused (the general settings need admin rights) or answers an unexpected value. `CodeEnvs(languages=("PYTHON",), name_pattern=None,
   include_raw_desc=False)` fills `codeenv_packages`, `codeenv_configs` and `codeenv_permissions`: an env that cannot
   be read or parsed becomes an `inventory_errors` row and the read goes on (ADR 0001); **raises** `AreaReadError`
   when the env list itself cannot be read, and `re.error` at construction for an invalid `name_pattern`. Progress
@@ -70,8 +70,8 @@ package.
   `inventory_nodes` has `node` only. `inventory_errors` names the `area` and the `object` (`PYTHON/<env name>`),
   `object` empty when a whole area failed.
 - `inventory_nodes` has one row per node the caller read, nodes recorded with `Inventory.from_error(..., Node(),
-  ...)` included. `default_python_env` is a code env name, `BUILTIN` (no default set: projects get the built-in env)
-  or empty (unknown).
+  ...)` included, their other columns empty. `node_type` is what DSS reports (`DESIGN`, `AUTOMATION`, `DEPLOYER`);
+  `default_python_env` is a code env name or `BUILTIN` (no default set: projects get the built-in env).
 - README.md defines every package status in a table, in the same words as the `STATUS_*` comment block;
   `test_readme_defines_every_status` fails when a status is missing from it. The same goes for build outcomes
   (`BUILD_OUTCOME_*`, `test_readme_defines_every_build_outcome`).
@@ -100,7 +100,7 @@ package.
   the package is the boundary that wraps DSS errors, chained with `raise ... from error`. Scripts catch
   `AreaReadError` / `CodeEnvReadError`, print the message with the node URL, and exit 1.
 - Failure scope (ADR 0001): the package absorbs only the failure of one object (an env that cannot be read or
-  parsed, a build log, the node default env) as an error row. An area that cannot be read raises `AreaReadError`
+  parsed, its build log) as an error row. An area that cannot be read raises `AreaReadError`
   and the caller decides: the node-list recipe records it with `Inventory.from_error` and goes on, the local-node
   recipe fails. Setup errors and bugs fail the job.
 - Data: row builders return plain dicts and DataFrames are built once at the end; parse results are

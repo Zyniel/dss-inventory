@@ -3,11 +3,11 @@
 Inventory of Dataiku DSS 13.2 nodes, for maintaining and auditing the platform. It reads a node area by area and
 returns pandas DataFrames with fixed columns. Two areas today:
 
-- **Node**: the node's own row, with its **default env**.
+- **Node**: the node's own row, with its **type** and its **default env**.
 - **CodeEnvs**: for one code env or for all code envs of a node, **requested vs installed packages**,
   **configuration** (with creation and latest build) and **permissions**.
 
-Read-only: one API call per node for its default env, then up to three per code env (its definition, its log list,
+Read-only: two API calls per node for its type and its default env, then up to three per code env (its definition, its log list,
 its latest build log); no usage lookup.
 
 ## Use it in DSS
@@ -29,9 +29,11 @@ its latest build log); no usage lookup.
    ]}
    ```
    Store each remote node's API key as a user secret under the name given in `secret`.
-4. Run it as an admin, or a user with *Manage all code envs* on every node it reads. Without admin rights, each
-   node's default env stays empty in `inventory_nodes`, with a row in `inventory_errors`. Reading an env's logs is
-   assumed to need the same right as reading the env (only tested with an admin key).
+4. Run it as an admin, or a user with *Manage all code envs* on every node it reads. Without admin rights the node
+   area cannot read the default env: the node-list recipe writes a row in `inventory_errors`, keeps the node's row
+   in `inventory_nodes` with its label only, and still reads its code envs; the local-node recipe fails, unless
+   `inv.Node()` is removed from its `AREAS`. Reading an env's logs is assumed to need the same right as reading the
+   env (only tested with an admin key).
 5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
    Excel workbook and CSV files. The CSVs are UTF-8 with `;` separators and, since 2026-12-03, no BOM.
    To open them in Excel, use the workbook from the same run, or set `CSV_INCLUDE_BOM = True` in the recipe
@@ -39,7 +41,8 @@ its latest build log); no usage lookup.
 
 A code env that cannot be read or parsed becomes a row in `inventory_errors` and the run goes on. So does a build log
 that cannot be read or recognised: the env keeps its rows, with empty build columns. An area of a node that cannot be
-read (its code env list refused, a node down or rejecting its API key) raises `AreaReadError`: the node-list recipe
+read (its code env list or one of the node's calls refused, a node down or rejecting its API key) raises
+`AreaReadError`: the node-list recipe
 records it as a row in `inventory_errors` and goes on with the next node, the local-node recipe fails. A missing or
 invalid node list (unknown key, `secret` without `url`, `url` not starting with http(s)://, duplicate label) or a
 missing user secret fails the job ([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)).
@@ -70,7 +73,7 @@ inventory, the last two with the views of each area (`codeenv_matrix`, `codeenv_
 | `codeenv_packages` | code env (x version) x package | `requested_spec`, `installed_version`, `status` |
 | `codeenv_configs` | code env (x version) | `python_interpreter`, `core_packages_set`, `env_owner`, `usable_by_all`, and the [creation and build columns](#creation-and-build-columns) |
 | `codeenv_permissions` | code env x grantee | `grantee_type`, `grantee`, `can_use`, `can_update`, `can_manage_users` |
-| `inventory_nodes` | node | `default_python_env`: the env projects get when they choose none, `BUILTIN` for DSS's built-in env, empty when unknown |
+| `inventory_nodes` | node | `node_type` (`DESIGN`, `AUTOMATION` or `DEPLOYER`), `default_python_env`: the env projects get when they choose none, `BUILTIN` for DSS's built-in env; both empty for a node recorded as an error |
 | `inventory_errors` | code env, or area of a node, that could not be read | `area`, `object` (`PYTHON/<env name>`, empty for a whole area), `error` |
 
 Each table's columns are fixed by its `Table` in the package (`codeenvs.PACKAGES_TABLE`, `NODES_TABLE`...), and kept

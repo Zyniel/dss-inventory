@@ -11,8 +11,11 @@ Read-only: one API call per code env, plus one per node for its default env; no 
 1. Copy `src/codeenv_inventory.py` into the project library (`Libraries > lib/python/`).
 2. Create a Python recipe with no input and 5 dataset outputs
    (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `codeenv_nodes`, `codeenv_errors`)
-   and paste `dss/recipe_codeenv_inventory.py` into it.
-3. List the nodes to read in the project variable `codeenv_inventory_nodes`
+   and paste one of the two recipes into it:
+   - `dss/recipe_codeenv_inventory_local.py` reads the node running the recipe, with no node list and no user
+     secrets. Set `NODE_LABEL` in it (the node's name in the `node` column) and skip step 3.
+   - `dss/recipe_codeenv_inventory.py` reads every node of a node list (step 3).
+3. With the node-list recipe, list the nodes to read in the project variable `codeenv_inventory_nodes`
    (`url` null for the node running the recipe):
    ```json
    {"codeenv_inventory_nodes": [
@@ -21,7 +24,7 @@ Read-only: one API call per code env, plus one per node for its default env; no 
    ]}
    ```
    Store each remote node's API key as a user secret under the name given in `secret`.
-4. Run it as an admin, or a user with *Manage all code envs* on every listed node. Without admin rights, each
+4. Run it as an admin, or a user with *Manage all code envs* on every node it reads. Without admin rights, each
    node's default env stays empty in `codeenv_nodes`, with a row in `codeenv_errors`.
 5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
    Excel workbook and CSV files. The CSVs are UTF-8 with `;` separators and, since 2026-12-03, no BOM.
@@ -31,7 +34,8 @@ Read-only: one API call per code env, plus one per node for its default env; no 
 A node or code env that cannot be read (including a node that rejects its API key) becomes a row in
 `codeenv_errors` and the run goes on. A missing or invalid node list (unknown key, `secret` without `url`, `url`
 not starting with http(s)://, duplicate label) or a missing user secret fails the job
-([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)).
+([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)). The local-node recipe reads a single node, so
+a code env list it cannot read fails the job instead of becoming an error row.
 
 In a notebook:
 

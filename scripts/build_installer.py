@@ -1,7 +1,8 @@
 """Build dist/create_codeenv_inventory.sh: a self-contained bash script that recreates the DSS files.
 
 Useful to move the code onto a DSS server by copy-paste in a terminal. The script writes
-codeenv_inventory.py and recipe_codeenv_inventory.py into a target folder, then checks
+codeenv_inventory.py and the two recipes (recipe_codeenv_inventory.py for a node list,
+recipe_codeenv_inventory_local.py for the node running it) into a target folder, then checks
 their SHA-256.
 
     uv run python scripts/build_installer.py
@@ -21,6 +22,7 @@ CHECKSUM_DELIMITER = "__CODEENV_INVENTORY_SHA__"
 FILES = {
     "src/codeenv_inventory.py": "codeenv_inventory.py",
     "dss/recipe_codeenv_inventory.py": "recipe_codeenv_inventory.py",
+    "dss/recipe_codeenv_inventory_local.py": "recipe_codeenv_inventory_local.py",
 }
 
 
@@ -32,7 +34,8 @@ def build_script() -> str:
         "#",
         "# Usage: bash create_codeenv_inventory.sh [target_dir]   (default: ./codeenv_inventory)",
         "# Then: copy codeenv_inventory.py into the project library (lib/python/),",
-        "#       paste recipe_codeenv_inventory.py into a Python recipe.",
+        "#       paste recipe_codeenv_inventory.py (node list) or recipe_codeenv_inventory_local.py",
+        "#       (the node running it) into a Python recipe.",
         "",
         "set -euo pipefail",
         "",

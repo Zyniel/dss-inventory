@@ -80,7 +80,8 @@ module.
   the module is the boundary that wraps DSS errors, chained with `raise ... from error`. Scripts catch
   `NodeReadError` / `CodeEnvReadError`, print the message with the node URL, and exit 1.
 - Failure scope (ADR 0001): an env that cannot be read or parsed, or a node that cannot be reached, becomes an
-  error row; setup errors and bugs fail the job.
+  error row; setup errors and bugs fail the job. The local-node recipe reads one node, so a `NodeReadError` fails
+  its job.
 - Data: row builders return plain dicts and DataFrames are built once at the end; parse results are
   `TypedDict`s.
 - Tests: never a live node. Every bug fix starts with a test that fails before the fix.

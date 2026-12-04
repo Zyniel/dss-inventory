@@ -21,7 +21,7 @@ dev = [
 ]
 
 [tool.uv]
-# Not an installable package: src/codeenv_inventory.py is copied as-is into a DSS project library.
+# Not an installable package: src/dss_inventory/ is copied by hand into a DSS project library (docs/adr/0004).
 package = false
 
 [tool.pytest.ini_options]
@@ -48,7 +48,7 @@ ignore = ["SIM108", "SIM110"]
 convention = "google"
 
 [tool.ruff.lint.isort]
-known-first-party = ["codeenv_inventory", "fakes"]
+known-first-party = ["dss_inventory", "fakes"]
 required-imports = ["from __future__ import annotations"]
 
 [tool.ruff.lint.per-file-ignores]

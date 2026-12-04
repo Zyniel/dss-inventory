@@ -9,7 +9,8 @@ node for its default env; no usage lookup.
 
 ## Use it in DSS
 
-1. Copy `src/codeenv_inventory.py` into the project library (`Libraries > lib/python/`).
+1. Copy the folder `src/dss_inventory/`, with its `codeenvs/` sub-folder, into the project library as
+   `lib/python/dss_inventory/` (`Libraries`): create the folders, then each file with its content.
 2. Create a Python recipe with no input and 5 dataset outputs
    (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `codeenv_nodes`, `codeenv_errors`)
    and paste one of the two recipes into it:
@@ -44,7 +45,7 @@ In a notebook:
 
 ```python
 import dataiku
-import codeenv_inventory as cei
+import dss_inventory as cei
 
 client = dataiku.api_client()
 frames = cei.get_code_env_frames(client, "cdp-std-py310-2026q4")  # one code env
@@ -124,6 +125,3 @@ $env:DKU_DSS_URL = "https://<node>:<port>"
 $env:DKU_API_KEY = "<key>"
 uv run python scripts/run_against_node.py --node-label design-dev
 ```
-
-To move the DSS files onto a server by copy-paste: `uv run python scripts/build_installer.py`,
-then run `dist/create_codeenv_inventory.sh` there.

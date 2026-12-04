@@ -4,7 +4,7 @@ The quickest way to try the inventory, or to run it where one node is enough. It
 recipe_codeenv_inventory.py, which reads several nodes in one run: switch to it to add remote nodes.
 
 Setup
-    1. Put codeenv_inventory.py in the project library (Libraries > lib/python/).
+    1. Copy the folder src/dss_inventory/ into the project library (Libraries > lib/python/dss_inventory/).
     2. Create a Python recipe with no input and 5 dataset outputs:
        codeenv_packages, codeenv_configs, codeenv_permissions, codeenv_nodes, codeenv_errors.
     3. Set NODE_LABEL below to the name this node gets in the node column, e.g. "design-dev".
@@ -31,7 +31,7 @@ from datetime import date
 
 import dataiku
 
-import codeenv_inventory as cei
+import dss_inventory as cei
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 

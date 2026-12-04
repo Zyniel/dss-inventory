@@ -25,7 +25,7 @@ import dataikuapi
 # The project is not installed as a package: make src/ importable when run as a script
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import codeenv_inventory as cei
+import dss_inventory as cei
 
 
 def main() -> int:

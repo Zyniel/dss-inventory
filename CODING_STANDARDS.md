@@ -21,8 +21,8 @@ after each edit) enforce these:
   lazy logging arguments (LOG, G).
 - `mypy --strict`. An untyped third-party package gets a targeted override in `pyproject.toml`, never a global
   ignore.
-- `tests/test_module_rules.py`: entry points that use the module call `logging.basicConfig`; the module imports
-  only pandas at load time; `dataiku` is imported only in `write_dss_datasets`.
+- `tests/test_module_rules.py`: entry points that use the library call `logging.basicConfig`; every file of the
+  library imports only pandas at load time; `dataiku` is imported only in `outputs.write_dss_datasets`.
 
 ## Public API
 

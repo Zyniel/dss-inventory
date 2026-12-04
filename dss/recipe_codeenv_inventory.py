@@ -1,7 +1,7 @@
 """DSS Python recipe: code env inventory of one or several DSS nodes.
 
 Setup
-    1. Put codeenv_inventory.py in the project library (Libraries > lib/python/).
+    1. Copy the folder src/dss_inventory/ into the project library (Libraries > lib/python/dss_inventory/).
     2. Create a Python recipe with no input and 5 dataset outputs:
        codeenv_packages, codeenv_configs, codeenv_permissions, codeenv_nodes, codeenv_errors.
     3. List the nodes to read in the project variable codeenv_inventory_nodes
@@ -21,7 +21,7 @@ Failures (docs/adr/0001): a node that cannot be read, or a code env that cannot 
 becomes a row in codeenv_errors and the job goes on. A missing or invalid node list, or a missing
 user secret, fails the job before anything is read.
 
-The node list is read here, not in codeenv_inventory.py (docs/adr/0002): the module reads the node
+The node list is read here, not in dss_inventory (docs/adr/0002): the library reads the node
 behind the client it is given, and this recipe chooses the nodes and builds their clients.
 
 codeenv_packages: one row per node x code env (x version) x package, with requested_spec,
@@ -43,7 +43,7 @@ from typing import Any
 import dataiku
 import dataikuapi
 
-import codeenv_inventory as cei
+import dss_inventory as cei
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)

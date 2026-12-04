@@ -1,4 +1,4 @@
-"""Unit tests for codeenv_inventory, with a fake DSS client (no DSS needed).
+"""Unit tests for dss_inventory, with a fake DSS client (no DSS needed).
 
 Run with `uv run pytest`. Fakes live in tests/fakes.py, the `frames` fixture in tests/conftest.py.
 """
@@ -15,7 +15,9 @@ from typing import Any
 import pandas as pd
 import pytest
 
-import codeenv_inventory as cei
+import dss_inventory as cei
+from dss_inventory import outputs
+from dss_inventory.codeenvs import requirements
 from fakes import FakeClient, FakeFolder
 
 
@@ -230,7 +232,7 @@ def test_conda_spec_semantics(conda_line: str, status: str) -> None:
     ],
 )
 def test_parse_requested_line(line: str, package: str | None, kind: str, pinned: str | None) -> None:
-    parsed = cei.parse_requested_line(line)
+    parsed = requirements.parse_requested_line(line)
     assert parsed["package_normalized"] == package
     assert parsed["kind"] == kind
     assert parsed["pinned_version"] == pinned
@@ -247,7 +249,7 @@ def test_parse_requested_line(line: str, package: str | None, kind: str, pinned:
     ],
 )
 def test_parse_installed_line(line: str, package: str, version: str | None, source: str) -> None:
-    parsed = cei.parse_installed_line(line)
+    parsed = requirements.parse_installed_line(line)
     assert parsed["package_normalized"] == package
     assert parsed["version"] == version
     assert parsed["source"] == source
@@ -255,17 +257,17 @@ def test_parse_installed_line(line: str, package: str, version: str | None, sour
 
 def test_clean_lines_drops_comments_and_blanks() -> None:
     text = "# header\n\npandas==2.2.3  # core\n-e git+https://x.git#egg=lib\n"
-    assert cei.clean_lines(text) == ["pandas==2.2.3", "-e git+https://x.git#egg=lib"]
+    assert requirements.clean_lines(text) == ["pandas==2.2.3", "-e git+https://x.git#egg=lib"]
 
 
 def test_conda_to_pip_line() -> None:
-    assert cei.conda_to_pip_line("numpy=1.26.4") == "numpy==1.26.4.*"
-    assert cei.conda_to_pip_line("numpy>=1.2") == "numpy>=1.2"
+    assert requirements.conda_to_pip_line("numpy=1.26.4") == "numpy==1.26.4.*"
+    assert requirements.conda_to_pip_line("numpy>=1.2") == "numpy>=1.2"
 
 
 def test_version_sort_key_handles_missing_values() -> None:
     versions = ["1.10.0", None, "1.9.2", float("nan"), "2.0.0rc1"]
-    ordered = sorted(versions, key=cei.version_sort_key)
+    ordered = sorted(versions, key=requirements.version_sort_key)
     assert ordered[2:] == ["1.9.2", "1.10.0", "2.0.0rc1"]
 
 
@@ -349,7 +351,7 @@ def test_errors_do_not_stop_the_run(frames: cei.CodeEnvFrames) -> None:
 
 
 def test_progress_goes_to_the_logger(caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> None:
-    with caplog.at_level(logging.INFO, logger="codeenv_inventory"):
+    with caplog.at_level(logging.INFO, logger="dss_inventory"):
         cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_")
     assert [record.getMessage() for record in caplog.records] == [
         "[1/2] PYTHON auto_versioned",
@@ -761,4 +763,4 @@ def test_write_dss_datasets_rejects_views(frames: cei.CodeEnvFrames) -> None:
     ],
 )
 def test_join_folder_path(parts: tuple[str, ...], expected: str) -> None:
-    assert cei.join_folder_path(*parts) == expected
+    assert outputs.join_folder_path(*parts) == expected

@@ -18,7 +18,9 @@ https://claude.ai/artifact/13GwJ4wrvebur5s8G5CUXt
 ## Layout
 
 ```
-src/codeenv_inventory.py         The module. Single file, copied as-is into a DSS project library.
+src/dss_inventory/               The library: a package copied by hand into a DSS project library (ADR 0004).
+                                 codeenvs/ reads code envs; node.py the node's own row; inventory.py the tables
+                                 and errors; outputs.py the datasets, CSV and Excel files.
 dss/recipe_codeenv_inventory.py  Python recipe pasted into DSS: all nodes -> 5 datasets (+ optional folder).
 dss/recipe_codeenv_inventory_local.py  Same outputs for the local node only: no node list, no secrets.
 tests/                           pytest: fakes.py (fake DSS client, folder, and the DSS a recipe runs in), conftest.py,
@@ -28,7 +30,6 @@ scripts/check.py                 Every check a change must pass; .githooks/pre-c
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
 scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions, log lists and the env list as JSON
                                  (fixture material).
-scripts/build_installer.py       Build dist/create_codeenv_inventory.sh (copy-paste install on a server).
 CODING_STANDARDS.md              Public API, data model and code rules, read at review time.
 docs/adr/                        Decisions, one file each. docs/agents/ configures the Matt Pocock skills.
 .scratch/<feature>/issues/       Open work, one file per issue with a Status line.
@@ -55,9 +56,10 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
 
 ## Hard constraints
 
-- **Runs inside DSS.** The module must stay a single file with pandas as its only required dependency, and no
-  CLI or client factory (both were removed on purpose); `packaging` and `openpyxl` are optional.
-- **The module reads the node behind the client it is given** (ADR 0002). It has no code that chooses nodes or
+- **Runs inside DSS.** The library is one package, `src/dss_inventory/`, copied by hand into a project library
+  (ADR 0004): keep it near ten files, none much above 400 lines. pandas is its only required dependency, and it has
+  no CLI or client factory (both were removed on purpose); `packaging` and `openpyxl` are optional.
+- **The library reads the node behind the client it is given** (ADR 0002). It has no code that chooses nodes or
   handles their URLs and API keys: the recipe owns the node list and builds the clients.
 - **Python 3.9.** Annotations may use `X | Y` thanks to `from __future__ import annotations` (a required import);
   runtime code may not. The 3.9 test run and the gate catch the rest.

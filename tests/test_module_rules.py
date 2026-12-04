@@ -13,13 +13,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "src" / "codeenv_inventory.py"
+PACKAGE_DIR = ROOT / "src" / "dss_inventory"
+PACKAGE_PATHS = sorted(PACKAGE_DIR.rglob("*.py"))
 README_PATH = ROOT / "README.md"
 ENTRY_POINT_PATHS = sorted([*(ROOT / "scripts").glob("*.py"), *(ROOT / "dss").glob("*.py")])
-# The only third-party package the module may import at load time (it runs in any DSS code env)
+# The only third-party package the library may import at load time (it runs in any DSS code env), besides itself
 MODULE_RUNTIME_DEPENDENCIES = {"pandas"}
-# dataiku exists only inside DSS: the module imports it in this function, when a dataset is written
+# dataiku exists only inside DSS: the library imports it in this function of this file, when a dataset is written
 DATAIKU_IMPORT_FUNCTION = "write_dss_datasets"
+DATAIKU_IMPORT_PATH = PACKAGE_DIR / "outputs.py"
 # Header row of the README table that defines each package status
 STATUS_TABLE_HEADER = "| Status | Meaning |"
 # Header row of the README table that defines each build outcome (last_build_outcome)
@@ -41,7 +43,7 @@ def imported_roots(node: ast.AST) -> list[str]:
 
 def imports_module(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
-        if "codeenv_inventory" in imported_roots(node):
+        if "dss_inventory" in imported_roots(node):
             return True
     return False
 
@@ -69,39 +71,38 @@ def test_entry_points_that_use_the_module_configure_logging(path: Path) -> None:
     # The module only logs: without basicConfig an entry point would show no progress at all
     tree = parse(path)
     if imports_module(tree):
-        assert calls_logging_basic_config(tree), (
-            f"{path.name} uses codeenv_inventory but never calls logging.basicConfig"
-        )
+        assert calls_logging_basic_config(tree), f"{path.name} uses dss_inventory but never calls logging.basicConfig"
 
 
 @pytest.mark.skipif(sys.version_info < (3, 10), reason="sys.stdlib_module_names needs Python 3.10")
-def test_module_loads_with_pandas_only() -> None:
-    standard_library = set(sys.stdlib_module_names) | {"__future__"}
+@pytest.mark.parametrize("path", PACKAGE_PATHS, ids=lambda path: path.relative_to(PACKAGE_DIR).as_posix())
+def test_library_loads_with_pandas_only(path: Path) -> None:
+    allowed = set(sys.stdlib_module_names) | {"__future__", "dss_inventory"} | MODULE_RUNTIME_DEPENDENCIES
     third_party = set()
-    for statement in parse(MODULE_PATH).body:
+    for statement in parse(path).body:
         for root in imported_roots(statement):
-            if root not in standard_library:
+            if root not in allowed:
                 third_party.add(root)
-    assert third_party <= MODULE_RUNTIME_DEPENDENCIES, (
-        f"top-level imports of {sorted(third_party - MODULE_RUNTIME_DEPENDENCIES)}: import optional packages "
-        "inside the function that uses them"
+    assert not third_party, (
+        f"top-level imports of {sorted(third_party)}: import optional packages inside the function that uses them"
     )
 
 
 def test_dataiku_is_imported_only_where_datasets_are_written() -> None:
-    tree = parse(MODULE_PATH)
     allowed_lines = []
-    for node in tree.body:
+    for node in parse(DATAIKU_IMPORT_PATH).body:
         if isinstance(node, ast.FunctionDef) and node.name == DATAIKU_IMPORT_FUNCTION:
             allowed_lines = dataiku_import_lines(node)
     assert allowed_lines, f"{DATAIKU_IMPORT_FUNCTION} no longer imports dataiku: update this rule"
-    assert dataiku_import_lines(tree) == allowed_lines
+    for path in PACKAGE_PATHS:
+        expected = allowed_lines if path == DATAIKU_IMPORT_PATH else []
+        assert dataiku_import_lines(parse(path)) == expected, f"{path.name} imports dataiku"
 
 
 def module_constant_values(prefix: str) -> set[str]:
-    """Values of the module-level constants whose name starts with prefix (STATUS_...)."""
+    """Values of the module-level constants of the library whose name starts with prefix (STATUS_...)."""
     values = set()
-    for node in parse(MODULE_PATH).body:
+    for node in [statement for path in PACKAGE_PATHS for statement in parse(path).body]:
         if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Constant):
             continue
         for target in node.targets:
@@ -130,11 +131,11 @@ def readme_table_values(table_header: str) -> set[str]:
 
 def test_readme_defines_every_status() -> None:
     # Docs move with the code: whoever reads the packages dataset looks a status up in README.md
-    assert module_constant_values("STATUS_"), "no STATUS_* constant found in the module: update this rule"
+    assert module_constant_values("STATUS_"), "no STATUS_* constant found in the library: update this rule"
     assert readme_table_values(STATUS_TABLE_HEADER) == module_constant_values("STATUS_")
 
 
 def test_readme_defines_every_build_outcome() -> None:
     # Whoever reads last_build_outcome in the configs dataset looks the value up in README.md
-    assert module_constant_values("BUILD_OUTCOME_"), "no BUILD_OUTCOME_* constant found in the module: update this rule"
+    assert module_constant_values("BUILD_OUTCOME_"), "no BUILD_OUTCOME_* constant in the library: update this rule"
     assert readme_table_values(OUTCOME_TABLE_HEADER) == module_constant_values("BUILD_OUTCOME_")

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-import codeenv_inventory as cei
+import dss_inventory as cei
 from fakes import FakeDSS
 
 RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory_local.py"

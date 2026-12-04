@@ -16,7 +16,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
-import codeenv_inventory as cei
+import dss_inventory as cei
+from dss_inventory.codeenvs import build_logs
 from fakes import FakeClient, FakeFolder
 
 
@@ -49,8 +50,8 @@ def read_fixture_env(case: str) -> dict[str, Any]:
 def drop_last_attempt(client: FakeClient, env_name: str) -> None:
     """Cut the update log before its last attempt: DSS only appends to it, so this is the log as it stood then."""
     log_files = client.log_files[("PYTHON", env_name)]
-    update_log = log_files[cei.UPDATE_LOG_NAME]
-    log_files[cei.UPDATE_LOG_NAME] = update_log[: update_log.rindex(b"Installing from Pip requirements:")]
+    update_log = log_files[build_logs.UPDATE_LOG_NAME]
+    log_files[build_logs.UPDATE_LOG_NAME] = update_log[: update_log.rindex(b"Installing from Pip requirements:")]
 
 
 def test_creation_columns_come_from_the_creation_tag() -> None:
@@ -75,7 +76,7 @@ def shift_banner_times(client: FakeClient, env_name: str, delta: timedelta) -> N
         return match.group(1) + moved.strftime("%Y/%m/%d %H:%M:%S.%f")[:-3].encode()
 
     log_files = client.log_files[("PYTHON", env_name)]
-    log_files[cei.UPDATE_LOG_NAME] = banner_time.sub(shifted, log_files[cei.UPDATE_LOG_NAME])
+    log_files[build_logs.UPDATE_LOG_NAME] = banner_time.sub(shifted, log_files[build_logs.UPDATE_LOG_NAME])
 
 
 # The probe's rebuild started with its 'clear environment' step at 10:35:33.600, on a node whose clock is on UTC
@@ -275,11 +276,11 @@ def test_unreadable_log_keeps_the_env_and_adds_an_error_row(failing_call: str, e
 
 def test_log_with_no_banner_keeps_the_env_and_adds_an_error_row() -> None:
     client, env_name = fixture_client("test-codeenv-probed")
-    client.log_files[("PYTHON", env_name)][cei.UPDATE_LOG_NAME] = b"Collecting six\nSuccessfully installed six\n"
+    client.log_files[("PYTHON", env_name)][build_logs.UPDATE_LOG_NAME] = b"Collecting six\nSuccessfully installed six\n"
     frames = cei.get_all_code_env_frames(client, "design-dev")
     assert_rows_kept_with_empty_log_columns(frames, env_name)
     assert errors_of(frames, [env_name]) == [
-        LOG_ERROR + f"ValueError: No step banner found in {cei.UPDATE_LOG_NAME}: not a build log DSS wrote"
+        LOG_ERROR + f"ValueError: No step banner found in {build_logs.UPDATE_LOG_NAME}: not a build log DSS wrote"
     ]
 
 

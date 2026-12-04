@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-import codeenv_inventory as cei
+import dss_inventory as cei
 from fakes import FakeClient
 
 

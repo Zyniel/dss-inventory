@@ -4,7 +4,8 @@ Code env inventory for Dataiku DSS 13.2: for one code env or for all code envs o
 get pandas DataFrames of **requested vs installed packages**, **configuration**, **permissions** and each
 node's **default env**.
 
-Read-only: one API call per code env, plus one per node for its default env; no usage lookup.
+Read-only: up to three API calls per code env (its definition, its log list, its latest build log), plus one per
+node for its default env; no usage lookup.
 
 ## Use it in DSS
 
@@ -25,14 +26,16 @@ Read-only: one API call per code env, plus one per node for its default env; no 
    ```
    Store each remote node's API key as a user secret under the name given in `secret`.
 4. Run it as an admin, or a user with *Manage all code envs* on every node it reads. Without admin rights, each
-   node's default env stays empty in `codeenv_nodes`, with a row in `codeenv_errors`.
+   node's default env stays empty in `codeenv_nodes`, with a row in `codeenv_errors`. Reading an env's logs is
+   assumed to need the same right as reading the env (only tested with an admin key).
 5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
    Excel workbook and CSV files. The CSVs are UTF-8 with `;` separators and, since 2026-12-03, no BOM.
    To open them in Excel, use the workbook from the same run, or set `CSV_INCLUDE_BOM = True` in the recipe
    (without a BOM, French Excel garbles accents when a CSV is opened by double-click).
 
 A node or code env that cannot be read (including a node that rejects its API key) becomes a row in
-`codeenv_errors` and the run goes on. A missing or invalid node list (unknown key, `secret` without `url`, `url`
+`codeenv_errors` and the run goes on. So does a build log that cannot be read or recognised: the env keeps its rows,
+with empty build columns. A missing or invalid node list (unknown key, `secret` without `url`, `url`
 not starting with http(s)://, duplicate label) or a missing user secret fails the job
 ([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)). The local-node recipe reads a single node, so
 a code env list it cannot read fails the job instead of becoming an error row.
@@ -56,7 +59,7 @@ cei.package_matrix(frames.packages, ["pandas", "numpy"])
 | DataFrame | One row per | Key columns |
 |---|---|---|
 | `packages` | code env (x version) x package | `requested_spec`, `installed_version`, `status` |
-| `configs` | code env (x version) | `python_interpreter`, `core_packages_set`, `env_owner`, `usable_by_all` |
+| `configs` | code env (x version) | `python_interpreter`, `core_packages_set`, `env_owner`, `usable_by_all`, and the [creation and build columns](#creation-and-build-columns) |
 | `permissions` | code env x grantee | `grantee_type`, `grantee`, `can_use`, `can_update`, `can_manage_users` |
 | `nodes` | node (all code envs only) | `default_python_env`: the env projects get when they choose none, `BUILTIN` for DSS's built-in env, empty when unknown |
 | `errors` | code env or node that could not be read | `error` |
@@ -77,6 +80,32 @@ Statuses in `packages` (the same definitions as the `STATUS_*` constants in the 
 
 Environment markers are evaluated for the env's Python on Linux. A marker that cannot be evaluated (custom interpreter, no `packaging`, or a variable DSS does not record such as
 `platform_machine`) gives `UNCHECKED`, never a guess from the machine running the inventory.
+
+## Creation and build columns
+
+The last seven columns of `configs` say how fresh an env is. Dates are in UTC, whatever the time zone of the node.
+
+| Column | Meaning |
+|---|---|
+| `created_date`, `created_by` | when the env was created, and by whom (a login) |
+| `last_build_date` | when the latest build attempt ended: the creation, an update or a rebuild, failed or not |
+| `last_build_by` | who started it: a login, or `api:<key id>` for a script using an API key |
+| `last_build_outcome` | `SUCCESS` or `FAILED` (below) |
+| `last_rebuild_date` | when the env was last rebuilt from scratch ("Rebuild env" in DSS); empty if never |
+| `spec_changed_since_build` | whether the requested list, or the packages DSS adds to it (core packages, Jupyter support), changed since the latest build attempt: a save that was never built. Comments and line order don't count |
+
+Outcomes in `last_build_outcome` (the same definitions as the `BUILD_OUTCOME_*` constants in the module):
+
+| Outcome | Meaning |
+|---|---|
+| `SUCCESS` | DSS listed the installed packages after the last package install of the latest build log |
+| `FAILED` | the last package install stopped before DSS listed the installed packages, or none was reached |
+
+DSS records no date for a plain Save of an env's settings: `spec_changed_since_build` answers "was it changed and
+not built?" instead. The creation columns come from the env's definition. The build columns come from its build
+logs, read for Python envs of Design nodes only: they stay empty on Automation nodes, for R envs and for an env DSS
+never built ([ADR 0003](docs/adr/0003-build-metrics-come-from-the-code-env-logs.md)). `last_rebuild_date` also stays
+empty when the node's time zone cannot be told from its logs.
 
 ## Develop
 

@@ -1,4 +1,4 @@
-"""Save the raw definition of code envs (get_settings().get_raw()) as JSON, to build real test fixtures.
+"""Save what DSS returns about code envs as JSON, to build real test fixtures.
 
 The parsing in codeenv_inventory.py assumes some DSS payload shapes that were never checked on
 a live node (Automation 'versions' / 'currentVersion' / 'noVersion', R lists, user
@@ -9,8 +9,11 @@ permissions). Dump a few real definitions, check them, and turn them into tests.
     uv run python scripts/dump_code_env_raw.py --node-label automation-dev --env my-env
     uv run python scripts/dump_code_env_raw.py --node-label automation-dev --all --limit 5
 
-Files land in ./output/raw/<node-label>/<lang>__<env>.json (git-ignored). Review them before
-copying into tests/fixtures/: they hold owner names, group names and package lists.
+Files land in ./output/raw/<node-label>/ (git-ignored):
+    <lang>__code_envs.json     the node's env list entries for the language (list_code_envs())
+    <lang>__<env>.json         one env's raw definition (get_settings().get_raw())
+    <lang>__<env>.logs.json    one env's log list (list_logs(): log names, sizes, last write times)
+Review them before copying into tests/fixtures/: they hold owner names, group names and package lists.
 """
 
 from __future__ import annotations
@@ -31,12 +34,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import codeenv_inventory as cei
 
 
-def dump_one(client: Any, env_lang: str, env_name: str, output_dir: Path) -> Path:
-    """Write one raw definition and return the file path."""
-    raw_env = client.get_code_env(env_lang, env_name).get_settings().get_raw()
-    file_path = output_dir / f"{env_lang}__{env_name}.json"
-    file_path.write_text(json.dumps(raw_env, indent=2, sort_keys=True), encoding="utf-8")
+def write_json(file_path: Path, payload: Any) -> Path:
+    """Write a DSS payload as indented JSON with sorted keys and return the file path."""
+    file_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
     return file_path
+
+
+def dump_one(client: Any, env_lang: str, env_name: str, output_dir: Path) -> list[Path]:
+    """Write one env's raw definition, then its log list, and return the file paths."""
+    code_env = client.get_code_env(env_lang, env_name)
+    definition_path = write_json(output_dir / f"{env_lang}__{env_name}.json", code_env.get_settings().get_raw())
+    logs_path = write_json(output_dir / f"{env_lang}__{env_name}.logs.json", code_env.list_logs())
+    return [definition_path, logs_path]
 
 
 def main() -> int:
@@ -69,14 +78,16 @@ def main() -> int:
     output_dir = Path(arguments.out_dir) / arguments.node_label
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    try:
+        summaries = cei.list_code_env_summaries(client, [arguments.lang], node_label=arguments.node_label)
+    except cei.NodeReadError as error:
+        print(f"{error} ({dss_url})", file=sys.stderr)
+        return 1
+    print(write_json(output_dir / f"{arguments.lang}__code_envs.json", summaries))
+
     if arguments.env:
         env_names = [arguments.env]
     else:
-        try:
-            summaries = cei.list_code_env_summaries(client, [arguments.lang], node_label=arguments.node_label)
-        except cei.NodeReadError as error:
-            print(f"{error} ({dss_url})", file=sys.stderr)
-            return 1
         env_names = []
         for summary in summaries:
             env_names.append(summary.get("envName"))
@@ -86,7 +97,8 @@ def main() -> int:
     failed_count = 0
     for env_name in env_names:
         try:
-            print(dump_one(client, arguments.lang, env_name, output_dir))
+            for file_path in dump_one(client, arguments.lang, env_name, output_dir):
+                print(file_path)
         except Exception as error:  # noqa: BLE001 - keep dumping the others, report the failure below
             failed_count += 1
             print(

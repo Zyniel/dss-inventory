@@ -23,9 +23,11 @@ dss/recipe_codeenv_inventory.py  Python recipe pasted into DSS: all nodes -> 5 d
 dss/recipe_codeenv_inventory_local.py  Same outputs for the local node only: no node list, no secrets.
 tests/                           pytest: fakes.py (fake DSS client, folder, and the DSS a recipe runs in), conftest.py,
                                  tests; test_recipe*.py run each recipe whole against fake dataiku modules.
+tests/fixtures/dss-13.4.4/       Definitions and build logs of three envs, the exact bytes a DSS 13.4.4 node served.
 scripts/check.py                 Every check a change must pass; .githooks/pre-commit runs it.
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
-scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions as JSON (fixture material).
+scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions, log lists and the env list as JSON
+                                 (fixture material).
 scripts/build_installer.py       Build dist/create_codeenv_inventory.sh (copy-paste install on a server).
 CODING_STANDARDS.md              Public API, data model and code rules, read at review time.
 docs/adr/                        Decisions, one file each. docs/agents/ configures the Matt Pocock skills.
@@ -61,7 +63,8 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
   runtime code may not. The 3.9 test run and the gate catch the rest.
 - **pandas 1.3.5 to 2.2.** Recipes can run in older code envs. Filter out empty frames before `pd.concat`
   (FutureWarning in 2.x, not caught by the tests), as `CodeEnvFrames.concat` does.
-- **dataiku-api-client 13.2.4.** Read code envs with `client.get_code_env(lang, name).get_settings().get_raw()`.
+- **dataiku-api-client 13.2.4.** Read code envs with `client.get_code_env(lang, name).get_settings().get_raw()`,
+  and their logs with `list_logs()` and `get_log(name)` on the same handle (no tail option in 13.2.4).
   Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
   never use `get_path()` (local filesystem folders only).
 - API keys and hostnames stay out of the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from
@@ -82,6 +85,19 @@ Verified (docs, community, API client source):
 - `project.get_variables()` returns `{"standard": {...}, "local": {...}}` with JSON types kept (a list stays
   a list). How `dataiku.get_custom_variables()` returns a list variable is not documented for DSS 13.
 
+Verified on a live DSS 13.4.4 Design node (2026-12-04, `.scratch/codeenv-build-dates/spec.md`, Further Notes):
+- Creation: `desc.creationTag.lastModifiedOn` (epoch ms) and `.lastModifiedBy.login`; they never move.
+  `desc.versionTag` never moves either, so DSS records no save date (UI and API saves alike).
+- `list_logs()` entries: `name`, `lastModified` (epoch ms, UTC), `totalSize`... Build logs: `createPythonEnv.log`
+  (creation, written once) and `updateEnvAccordingToSpec.log` (every update, rebuild and Jupyter toggle, appended).
+- Build log steps open with a banner: `* <title>`, `*`, `* <AC:user:<login>|AC:api:<key id>> at
+  YYYY/MM/DD HH:MM:SS.mmm` in the server's own time zone. A failed install has no `list packages` step after it;
+  a rebuild starts with `clear environment`.
+- Each update attempt logs `Installing from Pip requirements:` then `specPackageList` + `mandatoryPackageList`,
+  sometimes glued to the end of the previous line.
+- `get_log()` text is decoded as ISO-8859-1 by `requests` (text/plain, no charset): non-ASCII comes out garbled.
+- `isUptodate` in the env list is always false: useless.
+
 **Assumed, not yet checked on a live node** (`.scratch/live-validation/issues/02-dump-automation-payloads.md`):
 - Automation nodes: package lists under `versions[]` (versioned), `currentVersion` (single) or
   `noVersion` (plugin / external), owner at the top level.
@@ -89,11 +105,13 @@ Verified (docs, community, API client source):
 - Permission entries for a single user carry a `user` key.
 - R `actualPackageList` format (parsed best-effort).
 - The value stored for the "Pandas 2.2" core package set (expected `PANDAS22`).
+- The 13.4.4 log facts above, on 13.2.4; Automation and R env logs (not read by the module); the rights a non-admin
+  user needs to read logs; whether container image builds write to the update log.
 
 ## Status
 
 Tested against the real `dataikuapi` 13.2.4 client over a faked HTTP layer, **not yet run against a live DSS
-node**. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`.
+node**, except for the build columns of `configs`, whose rules were checked on a local DSS 13.4.4 Design node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`.
 
 ## Agent skills
 

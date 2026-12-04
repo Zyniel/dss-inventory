@@ -4,12 +4,20 @@ DSS a recipe runs in (fake dataiku and dataikuapi modules).
 The definitions mimic DSS 13.2 `get_settings().get_raw()` payloads:
 Design-node envs, Automation envs (versioned, single version), a plugin env,
 an env the caller cannot read, and an R env.
+
+FakeClient.add_fixture_env() adds an env read from a live DSS 13.4.4 Design node instead, with its build logs:
+tests/fixtures/dss-13.4.4/<case>/ holds its definition (definition.json), its log list (logs.json, as list_logs()
+returns it) and its logs, as the exact bytes DSS served (API key id replaced).
 """
 
 from __future__ import annotations
 
+import json
 import types
+from pathlib import Path
 from typing import Any
+
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "dss-13.4.4"
 
 STD_SPEC = "# comment line\npyarrow==21.0.0\nopenpyxl==3.1.5\nXlsxWriter==3.3.4\n"
 STD_INSTALLED = "numpy==1.26.4\nopenpyxl==3.1.5\npandas==2.2.3\npyarrow==21.0.0\nxlsxwriter==3.3.4\net-xmlfile==2.0.0\n"
@@ -42,21 +50,50 @@ class FakeSettings:
 
 
 class FakeCodeEnv:
-    def __init__(self, raw: dict[str, Any] | None) -> None:
-        self.raw = raw
+    """Mimics a code env handle: get_settings().get_raw(), list_logs() and get_log(name), served by its client."""
+
+    def __init__(self, client: FakeClient, lang: str, name: str) -> None:
+        self.client = client
+        self.key = (lang, name)
 
     def get_settings(self) -> FakeSettings:
-        if self.raw is None:
+        raw = self.client.envs[self.key]
+        if raw is None:
             raise PermissionError("403 Forbidden: missing 'Manage all code envs'")
-        return FakeSettings(self.raw)
+        return FakeSettings(raw)
+
+    def list_logs(self) -> list[dict[str, Any]]:
+        self.client.log_calls.append(("list_logs", self.key[1]))
+        error = self.client.list_logs_errors.get(self.key)
+        if error is not None:
+            raise error
+        return [dict(entry) for entry in self.client.logs.get(self.key, [])]
+
+    def get_log(self, log_name: str) -> str:
+        self.client.log_calls.append(("get_log", self.key[1]))
+        error = self.client.get_log_errors.get(self.key)
+        if error is not None:
+            raise error
+        # As dataikuapi 13.2.4 does: DSS serves logs as text/plain with no charset, so requests decodes them as
+        # ISO-8859-1, and non-ASCII characters (UTF-8 on the node) come out garbled
+        return self.client.log_files[self.key][log_name].decode("latin-1")
 
 
 class FakeClient:
-    """Mimics list_code_envs(), get_code_env(lang, name).get_settings().get_raw() and get_general_settings()."""
+    """Mimics list_code_envs(), get_code_env(lang, name) (settings and logs) and get_general_settings()."""
 
     def __init__(self) -> None:
         # Set to an exception to make list_code_envs() fail, as when the node is down or the key is wrong.
         self.list_error: Exception | None = None
+        # Build logs by (lang, name): the entries list_logs() returns, and each log's bytes as DSS serves them.
+        # An env with no entry has no logs.
+        self.logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self.log_files: dict[tuple[str, str], dict[str, bytes]] = {}
+        # Set an env's entry to an exception to make its list_logs() or get_log() fail.
+        self.list_logs_errors: dict[tuple[str, str], Exception] = {}
+        self.get_log_errors: dict[tuple[str, str], Exception] = {}
+        # Every log call, as (method, env name), to check which envs are asked for their logs.
+        self.log_calls: list[tuple[str, str]] = []
         # The node's general settings. Set general_settings_error to make get_general_settings() fail, as it does
         # for an API key without admin rights.
         self.general_settings: dict[str, Any] = {"codeEnvs": {"defaultPythonEnv": "cdp-std-py310-2026q4"}}
@@ -144,7 +181,25 @@ class FakeClient:
         return summaries
 
     def get_code_env(self, lang: str, name: str) -> FakeCodeEnv:
-        return FakeCodeEnv(self.envs[(lang, name)])
+        if (lang, name) not in self.envs:
+            raise KeyError(f"no fake code env {lang} {name}")
+        return FakeCodeEnv(self, lang, name)
+
+    def add_fixture_env(self, case: str, env_name: str | None = None) -> str:
+        """Add the Python env of tests/fixtures/dss-13.4.4/<case>/, with its logs, and return its name.
+
+        env_name renames it, to hold two snapshots of the same env in one client.
+        """
+        case_dir = FIXTURES_DIR / case
+        raw = json.loads((case_dir / "definition.json").read_text(encoding="utf-8"))
+        name = env_name or raw["envName"]
+        key = ("PYTHON", name)
+        self.envs[key] = raw
+        self.logs[key] = json.loads((case_dir / "logs.json").read_text(encoding="utf-8"))
+        self.log_files[key] = {}
+        for entry in self.logs[key]:
+            self.log_files[key][entry["name"]] = (case_dir / entry["name"]).read_bytes()
+        return name
 
     def get_general_settings(self) -> FakeSettings:
         # dataikuapi reads the settings when it creates the handle, so a missing right fails on this call

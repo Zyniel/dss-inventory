@@ -12,6 +12,14 @@ Then pick three or four envs (one Python 3.9, one 3.10, one with a URL or editab
 and compare `output/design-dev/` with the DSS UI: *Requested packages* and *Actually installed packages* tabs,
 owner and permissions.
 
+Then check the build columns of `configs` on the same envs, as they were checked on DSS 13.4.4 only
+(`.scratch/codeenv-build-dates/spec.md`): in each env's *Logs* tab, the build logs are named `createPythonEnv.log`
+and `updateEnvAccordingToSpec.log`, and their step banners read `* <title>`, `*`, `* <AC:user:...> at
+YYYY/MM/DD HH:MM:SS.mmm`. Compare `last_build_outcome` with the env's latest update in the UI (one env with a
+failed update if there is one), `spec_changed_since_build` with an env saved but not updated, and
+`last_rebuild_date` with a known rebuild. Note the largest `updateEnvAccordingToSpec.log` size (the `totalSize` of
+`scripts/dump_code_env_raw.py`'s `.logs.json`): the module downloads it whole, once per env and run.
+
 Human only: needs network access to the node and an API key.
 
 Done when: every compared env matches the UI, or each difference is written up here under `## Comments` (one

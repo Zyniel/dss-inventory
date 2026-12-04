@@ -37,3 +37,17 @@ _Avoid_: Instance default, default env (it reads as a project's choice)
 The Python environment DSS ships with. It is not a code env, so it has no packages, configuration or permissions
 in the inventory.
 _Avoid_: Builtin code env, DSS env
+
+**Build**:
+An attempt to install a code env's requested packages: its creation, an update, or a rebuild. A failed attempt is
+a build too.
+_Avoid_: Update (DSS's name for the button that starts one), save (a save changes the settings and builds nothing)
+
+**Rebuild**:
+A build that first deletes the code env, then creates it again ("Rebuild env" in DSS).
+_Avoid_: Reinstall, recreate
+
+**Save date**:
+Not recorded by DSS: a save of a code env's settings leaves no date the API serves. Whether the requested packages
+changed since the last build is told by comparing them with what that build installed.
+_Avoid_: Last update date, last modified date

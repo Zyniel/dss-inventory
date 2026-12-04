@@ -1,0 +1,70 @@
+{
+  "actualCondaEnvironment": "",
+  "actualPackageList": "asttokens==3.0.2\nbackcall==0.2.0\ncertifi==2026.11.20\ncharset-normalizer==3.5.3\ncomm==0.2.3\ndebugpy==1.8.21\ndecorator==5.1.1\nexecuting==2.3.0\nidna==3.20\nipykernel==6.23.3\nipython==8.12.3\nipython-genutils==0.2.0\njedi==0.19.2\njupyter-client==6.1.12\njupyter_core==4.12.0\nmatplotlib-inline==0.2.2\nnest-asyncio==1.6.0\nnumpy==1.26.4\npackaging==26.3\npandas==2.2.3\nparso==0.8.7\npexpect==4.8.0\npickleshare==0.7.5\nprompt_toolkit==3.0.52\npsutil==7.2.2\nptyprocess==0.7.0\npure_eval==0.2.4\nPygments==2.21.0\npython-dateutil==2.9.0.post0\npytz==2026.6\npyzmq==23.2.1\nrequests==2.32.5\nsimplegeneric==0.8.1\nsix==1.17.0\nstack-data==0.6.3\ntornado==6.4.2\ntraitlets==5.9.0\ntyping_extensions==4.16.0\ntzdata==2026.6\nurllib3==1.26.20\nwcwidth==0.9.6\n",
+  "allContainerConfs": false,
+  "allSparkKubernetesConfs": false,
+  "canManageUsersCodeEnv": true,
+  "canUpdateCodeEnv": true,
+  "containerConfs": [],
+  "deploymentMode": "DESIGN_MANAGED",
+  "desc": {
+    "allContainerConfs": false,
+    "allSparkKubernetesConfs": false,
+    "conda": false,
+    "containerCacheBustingLocation": "AFTER_START_DOCKERFILE",
+    "containerConfs": [],
+    "corePackagesSet": "PANDAS22",
+    "creationTag": {
+      "lastModifiedBy": {
+        "login": "admin"
+      },
+      "lastModifiedOn": 1796310199815,
+      "versionNumber": 0
+    },
+    "deploymentMode": "DESIGN_MANAGED",
+    "dockerImageResources": "INIT",
+    "envSettings": {
+      "condaCreateExtraOptions": [],
+      "condaInstallExtraOptions": [],
+      "cranMirrorURL": "https://cloud.r-project.org",
+      "inheritGlobalSettings": true,
+      "pipInstallExtraOptions": [],
+      "useConda": false,
+      "virtualenvCreateExtraOptions": []
+    },
+    "installCorePackages": true,
+    "installJupyterSupport": true,
+    "owner": "admin",
+    "permissions": [],
+    "predefinedContainerHooks": [],
+    "pythonInterpreter": "PYTHON39",
+    "pythonInterpreterChangeHistory": [],
+    "rebuildDependentCodeStudioTemplates": "ASK",
+    "sparkKubernetesConfs": [],
+    "updateResourcesApiNode": false,
+    "usableByAll": true,
+    "versionTag": {
+      "lastModifiedBy": {
+        "login": "admin"
+      },
+      "lastModifiedOn": 1796310199815,
+      "versionNumber": 0
+    }
+  },
+  "envLang": "PYTHON",
+  "envName": "test-codeenv",
+  "info": {},
+  "kernelSpecName": "py-dku-venv-test-codeenv",
+  "mandatoryCondaEnvironment": "",
+  "mandatoryPackageList": "\npandas>=2.2,<2.3\nnumpy<1.27\npython-dateutil >=2.8.2,<3\nurllib3<2\nrequests<3\n\ndecorator==5.1.1\nipykernel==6.23.3\nipython>=8.12,<8.13\nipython_genutils==0.2.0\njupyter_client==6.1.12\njupyter_core==4.12.0\npexpect==4.8.0\npickleshare==0.7.5\nptyprocess==0.7.0\npyzmq==23.2.1\nsimplegeneric==0.8.1\ntornado>=6.3,<6.5\ntraitlets==5.9.0\n",
+  "owner": "admin",
+  "path": "/home/dataiku/dss/code-envs/python/test-codeenv",
+  "permissions": [],
+  "rebuildDependentCodeStudioTemplates": "ASK",
+  "resourcesInitScript": "",
+  "sparkKubernetesConfs": [],
+  "specCondaEnvironment": "",
+  "specPackageList": "",
+  "unknownKernelSpecStatus": false,
+  "usableByAll": true
+}

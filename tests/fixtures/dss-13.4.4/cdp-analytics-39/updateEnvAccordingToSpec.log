@@ -1,0 +1,305 @@
+Installing from Pip requirements:
+Std analysis py310 requirements
+ · TXT
+# std-analysis-py310 - exploration and analysis (notebooks, Lab)
+# Create with: Python 3.10 | core packages: pandas 2.2 | Jupyter support: on
+# BEFORE pasting this list: Packages to install > Add sets of packages > Visual Machine Learning.
+# The preset adds scikit-learn, scipy, xgboost... at DSS-tested versions: do not pin them here.
+# Paste the lines below after the preset's lines.
+ 
+# Shared base (identical in all three standard envs)
+# numpy 2 is only supported from DSS 13.5
+numpy>=1.26,<2
+pyarrow
+openpyxl
+ 
+# Exploration
+statsmodels
+matplotlib
+seaborn
+# same pin as std-webapp-py310
+plotly>=5.20,<6
+ 
+pandas>=2.2,<2.3
+numpy<1.27
+python-dateutil >=2.8.2,<3
+urllib3<2
+requests<3
+
+decorator==5.1.1
+ipykernel==6.23.3
+ipython>=8.12,<8.13
+ipython_genutils==0.2.0
+jupyter_client==6.1.12
+jupyter_core==4.12.0
+pexpect==4.8.0
+pickleshare==0.7.5
+ptyprocess==0.7.0
+pyzmq==23.2.1
+simplegeneric==0.8.1
+tornado>=6.3,<6.5
+traitlets==5.9.0
+
+
+*********************************************************
+*********************************************************
+*
+* install packages
+*
+* <AC:user:admin> at 2026/12/03 15:22:57.703
+*
+* command : /home/dataiku/dss/code-envs/python/cdp-analytics-39/bin/python -m pip install --upgrade -r /home/dataiku/dss/tmp/pip-requirements-install/req14901832870016590822.txt
+*
+*********************************************************
+*********************************************************
+
+[notice] A new release of pip is available: 24.2 -> 26.0.1
+[notice] To update, run: /home/dataiku/dss/code-envs/python/cdp-analytics-39/bin/python -m pip install --upgrade pip
+ERROR: Invalid requirement: 'Std analysis py310 requirements': Expected end or semicolon (after name and no valid version specifier)
+    Std analysis py310 requirements
+        ^ (from line 1 of /home/dataiku/dss/tmp/pip-requirements-install/req14901832870016590822.txt)
+Installing from Pip requirements:
+# std-analysis-py310 - exploration and analysis (notebooks, Lab)
+# Create with: Python 3.10 | core packages: pandas 2.2 | Jupyter support: on
+# BEFORE pasting this list: Packages to install > Add sets of packages > Visual Machine Learning.
+# The preset adds scikit-learn, scipy, xgboost... at DSS-tested versions: do not pin them here.
+# Paste the lines below after the preset's lines.
+ 
+# Shared base (identical in all three standard envs)
+# numpy 2 is only supported from DSS 13.5
+numpy>=1.26,<2
+pyarrow
+openpyxl
+ 
+# Exploration
+statsmodels
+matplotlib
+seaborn
+# same pin as std-webapp-py310
+plotly>=5.20,<6
+ 
+pandas>=2.2,<2.3
+numpy<1.27
+python-dateutil >=2.8.2,<3
+urllib3<2
+requests<3
+
+decorator==5.1.1
+ipykernel==6.23.3
+ipython>=8.12,<8.13
+ipython_genutils==0.2.0
+jupyter_client==6.1.12
+jupyter_core==4.12.0
+pexpect==4.8.0
+pickleshare==0.7.5
+ptyprocess==0.7.0
+pyzmq==23.2.1
+simplegeneric==0.8.1
+tornado>=6.3,<6.5
+traitlets==5.9.0
+
+
+*********************************************************
+*********************************************************
+*
+* install packages
+*
+* <AC:user:admin> at 2026/12/03 15:23:09.318
+*
+* command : /home/dataiku/dss/code-envs/python/cdp-analytics-39/bin/python -m pip install --upgrade -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt
+*
+*********************************************************
+*********************************************************
+Requirement already satisfied: numpy<2,>=1.26 in ./dss/code-envs/python/cdp-analytics-39/lib64/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 9)) (1.26.4)
+Collecting pyarrow (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 10))
+  Downloading pyarrow-21.0.0-cp39-cp39-manylinux_2_28_x86_64.whl.metadata (3.3 kB)
+Collecting openpyxl (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 11))
+  Downloading openpyxl-3.1.5-py2.py3-none-any.whl.metadata (2.5 kB)
+Collecting statsmodels (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 14))
+  Downloading statsmodels-0.14.6-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (9.5 kB)
+Collecting matplotlib (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading matplotlib-3.9.4-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (11 kB)
+Collecting seaborn (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 16))
+  Downloading seaborn-0.13.2-py3-none-any.whl.metadata (5.4 kB)
+Collecting plotly<6,>=5.20 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 18))
+  Downloading plotly-5.24.1-py3-none-any.whl.metadata (7.3 kB)
+Requirement already satisfied: pandas<2.3,>=2.2 in ./dss/code-envs/python/cdp-analytics-39/lib64/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 20)) (2.2.3)
+Requirement already satisfied: python-dateutil<3,>=2.8.2 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 22)) (2.9.0.post0)
+Requirement already satisfied: urllib3<2 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 23)) (1.26.20)
+Requirement already satisfied: requests<3 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 24)) (2.32.5)
+Requirement already satisfied: decorator==5.1.1 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 26)) (5.1.1)
+Requirement already satisfied: ipykernel==6.23.3 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (6.23.3)
+Requirement already satisfied: ipython<8.13,>=8.12 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (8.12.3)
+Requirement already satisfied: ipython_genutils==0.2.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 29)) (0.2.0)
+Requirement already satisfied: jupyter_client==6.1.12 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 30)) (6.1.12)
+Requirement already satisfied: jupyter_core==4.12.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 31)) (4.12.0)
+Requirement already satisfied: pexpect==4.8.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 32)) (4.8.0)
+Requirement already satisfied: pickleshare==0.7.5 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 33)) (0.7.5)
+Requirement already satisfied: ptyprocess==0.7.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 34)) (0.7.0)
+Requirement already satisfied: pyzmq==23.2.1 in ./dss/code-envs/python/cdp-analytics-39/lib64/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 35)) (23.2.1)
+Requirement already satisfied: simplegeneric==0.8.1 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 36)) (0.8.1)
+Requirement already satisfied: tornado<6.5,>=6.3 in ./dss/code-envs/python/cdp-analytics-39/lib64/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 37)) (6.4.2)
+Requirement already satisfied: traitlets==5.9.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from -r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 38)) (5.9.0)
+Requirement already satisfied: comm>=0.1.1 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (0.2.3)
+Requirement already satisfied: debugpy>=1.6.5 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (1.8.21)
+Requirement already satisfied: matplotlib-inline>=0.1 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (0.2.2)
+Requirement already satisfied: nest-asyncio in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (1.6.0)
+Requirement already satisfied: packaging in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (26.3)
+Requirement already satisfied: psutil in ./dss/code-envs/python/cdp-analytics-39/lib64/python3.9/site-packages (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 27)) (7.2.2)
+Collecting et-xmlfile (from openpyxl->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 11))
+  Downloading et_xmlfile-2.0.0-py3-none-any.whl.metadata (2.7 kB)
+Collecting scipy!=1.9.2,>=1.8 (from statsmodels->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 14))
+  Downloading scipy-1.13.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (60 kB)
+Collecting patsy>=0.5.6 (from statsmodels->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 14))
+  Downloading patsy-1.0.3-py2.py3-none-any.whl.metadata (3.7 kB)
+Collecting contourpy>=1.0.1 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading contourpy-1.3.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (5.4 kB)
+Collecting cycler>=0.10 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading cycler-0.12.1-py3-none-any.whl.metadata (3.8 kB)
+Collecting fonttools>=4.22.0 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading fonttools-4.60.2-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (113 kB)
+Collecting kiwisolver>=1.3.1 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading kiwisolver-1.4.7-cp39-cp39-manylinux_2_12_x86_64.manylinux2010_x86_64.whl.metadata (6.3 kB)
+Collecting pillow>=8 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading pillow-11.3.0-cp39-cp39-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (9.0 kB)
+Collecting pyparsing>=2.3.1 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading pyparsing-3.3.3-py3-none-any.whl.metadata (5.9 kB)
+Collecting importlib-resources>=3.2.0 (from matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading importlib_resources-6.5.2-py3-none-any.whl.metadata (3.9 kB)
+Collecting tenacity>=6.2.0 (from plotly<6,>=5.20->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 18))
+  Downloading tenacity-9.1.2-py3-none-any.whl.metadata (1.2 kB)
+Requirement already satisfied: pytz>=2020.1 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from pandas<2.3,>=2.2->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 20)) (2026.6)
+Requirement already satisfied: tzdata>=2022.7 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from pandas<2.3,>=2.2->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 20)) (2026.6)
+Requirement already satisfied: six>=1.5 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from python-dateutil<3,>=2.8.2->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 22)) (1.17.0)
+Requirement already satisfied: charset_normalizer<4,>=2 in ./dss/code-envs/python/cdp-analytics-39/lib64/python3.9/site-packages (from requests<3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 24)) (3.5.3)
+Requirement already satisfied: idna<4,>=2.5 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from requests<3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 24)) (3.20)
+Requirement already satisfied: certifi>=2017.4.17 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from requests<3->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 24)) (2026.11.20)
+Requirement already satisfied: backcall in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (0.2.0)
+Requirement already satisfied: jedi>=0.16 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (0.19.2)
+Requirement already satisfied: prompt-toolkit!=3.0.37,<3.1.0,>=3.0.30 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (3.0.52)
+Requirement already satisfied: pygments>=2.4.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (2.21.0)
+Requirement already satisfied: stack-data in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (0.6.3)
+Requirement already satisfied: typing-extensions in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (4.16.0)
+Collecting zipp>=3.1.0 (from importlib-resources>=3.2.0->matplotlib->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 15))
+  Downloading zipp-3.23.1-py3-none-any.whl.metadata (3.6 kB)
+Requirement already satisfied: parso<0.9.0,>=0.8.4 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from jedi>=0.16->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (0.8.7)
+Requirement already satisfied: wcwidth in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from prompt-toolkit!=3.0.37,<3.1.0,>=3.0.30->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (0.9.5)
+Requirement already satisfied: executing>=1.2.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from stack-data->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (2.3.0)
+Requirement already satisfied: asttokens>=2.1.0 in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from stack-data->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (3.0.2)
+Requirement already satisfied: pure-eval in ./dss/code-envs/python/cdp-analytics-39/lib/python3.9/site-packages (from stack-data->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req6388679122874366224.txt (line 28)) (0.2.4)
+Downloading pyarrow-21.0.0-cp39-cp39-manylinux_2_28_x86_64.whl (42.7 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 42.7/42.7 MB 14.4 MB/s eta 0:00:00
+Downloading openpyxl-3.1.5-py2.py3-none-any.whl (250 kB)
+Downloading statsmodels-0.14.6-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (10.4 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 10.4/10.4 MB 13.7 MB/s eta 0:00:00
+Downloading matplotlib-3.9.4-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (8.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 8.3/8.3 MB 16.5 MB/s eta 0:00:00
+Downloading seaborn-0.13.2-py3-none-any.whl (294 kB)
+Downloading plotly-5.24.1-py3-none-any.whl (19.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 19.1/19.1 MB 14.2 MB/s eta 0:00:00
+Downloading contourpy-1.3.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (321 kB)
+Downloading cycler-0.12.1-py3-none-any.whl (8.3 kB)
+Downloading fonttools-4.60.2-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (4.8 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 15.1 MB/s eta 0:00:00
+Downloading importlib_resources-6.5.2-py3-none-any.whl (37 kB)
+Downloading kiwisolver-1.4.7-cp39-cp39-manylinux_2_12_x86_64.manylinux2010_x86_64.whl (1.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.6/1.6 MB 14.1 MB/s eta 0:00:00
+Downloading patsy-1.0.3-py2.py3-none-any.whl (233 kB)
+Downloading pillow-11.3.0-cp39-cp39-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (6.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.6/6.6 MB 15.5 MB/s eta 0:00:00
+Downloading pyparsing-3.3.3-py3-none-any.whl (126 kB)
+Downloading scipy-1.13.1-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (38.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 38.6/38.6 MB 14.6 MB/s eta 0:00:00
+Downloading tenacity-9.1.2-py3-none-any.whl (28 kB)
+Downloading et_xmlfile-2.0.0-py3-none-any.whl (18 kB)
+Downloading zipp-3.23.1-py3-none-any.whl (10 kB)
+Installing collected packages: zipp, tenacity, scipy, pyparsing, pyarrow, pillow, patsy, kiwisolver, fonttools, et-xmlfile, cycler, contourpy, plotly, openpyxl, importlib-resources, statsmodels, matplotlib, seaborn
+Successfully installed contourpy-1.3.0 cycler-0.12.1 et-xmlfile-2.0.0 fonttools-4.60.2 importlib-resources-6.5.2 kiwisolver-1.4.7 matplotlib-3.9.4 openpyxl-3.1.5 patsy-1.0.3 pillow-11.3.0 plotly-5.24.1 pyarrow-21.0.0 pyparsing-3.3.3 scipy-1.13.1 seaborn-0.13.2 statsmodels-0.14.6 tenacity-9.1.2 zipp-3.23.1
+
+[notice] A new release of pip is available: 24.2 -> 26.0.1
+[notice] To update, run: /home/dataiku/dss/code-envs/python/cdp-analytics-39/bin/python -m pip install --upgrade pip
+
+*********************************************************
+*********************************************************
+*
+* list packages
+*
+* <AC:user:admin> at 2026/12/03 15:23:29.931
+*
+* command : /home/dataiku/dss/code-envs/python/cdp-analytics-39/bin/python -m pip freeze -l
+*
+*********************************************************
+*********************************************************
+asttokens==3.0.2
+backcall==0.2.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+comm==0.2.3
+contourpy==1.3.0
+cycler==0.12.1
+debugpy==1.8.21
+decorator==5.1.1
+et_xmlfile==2.0.0
+executing==2.3.0
+fonttools==4.60.2
+idna==3.20
+importlib_resources==6.5.2
+ipykernel==6.23.3
+ipython==8.12.3
+ipython-genutils==0.2.0
+jedi==0.19.2
+jupyter-client==6.1.12
+jupyter_core==4.12.0
+kiwisolver==1.4.7
+matplotlib==3.9.4
+matplotlib-inline==0.2.2
+nest-asyncio==1.6.0
+numpy==1.26.4
+openpyxl==3.1.5
+packaging==26.3
+pandas==2.2.3
+parso==0.8.7
+patsy==1.0.3
+pexpect==4.8.0
+pickleshare==0.7.5
+pillow==11.3.0
+plotly==5.24.1
+prompt_toolkit==3.0.52
+psutil==7.2.2
+ptyprocess==0.7.0
+pure_eval==0.2.4
+pyarrow==21.0.0
+Pygments==2.21.0
+pyparsing==3.3.3
+python-dateutil==2.9.0.post0
+pytz==2026.6
+pyzmq==23.2.1
+requests==2.32.5
+scipy==1.13.1
+seaborn==0.13.2
+simplegeneric==0.8.1
+six==1.17.0
+stack-data==0.6.3
+statsmodels==0.14.6
+tenacity==9.1.2
+tornado==6.4.2
+traitlets==5.9.0
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==1.26.20
+wcwidth==0.9.5
+zipp==3.23.1
+
+*********************************************************
+*********************************************************
+*
+* install jupyter support
+*
+* <AC:user:admin> at 2026/12/03 15:23:30.074
+*
+* command : /home/dataiku/dss/code-envs/python/cdp-analytics-39/bin/python -u -m ipykernel install --user --name py-dku-venv-cdp-analytics-39 --display-name Python (env cdp-analytics-39)
+*
+*********************************************************
+*********************************************************
+Installed kernelspec py-dku-venv-cdp-analytics-39 in /home/dataiku/dss/jupyter-run/jupyter/kernels/py-dku-venv-cdp-analytics-39
+Adding resources environment variables to Jupyter kernel.json ...

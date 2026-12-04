@@ -58,8 +58,9 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
 ## Hard constraints
 
 - **Runs inside DSS.** The library is one package, `src/dss_inventory/`, copied by hand into a project library
-  (ADR 0004): keep it near ten files, none much above 400 lines. pandas is its only required dependency, and it has
-  no CLI or client factory (both were removed on purpose); `packaging` and `openpyxl` are optional.
+  (ADR 0004): keep it near ten files, none much above 400 lines. pandas and `packaging` are its required
+  dependencies (`packaging` comes with DSS's core packages, to check on 13.2.4), `openpyxl` is optional, and it has
+  no CLI or client factory (both were removed on purpose).
 - **The library reads the node behind the client it is given** (ADR 0002). It has no code that chooses nodes or
   handles their URLs and API keys: the recipe owns the node list and builds the clients.
 - **Python 3.9.** Annotations may use `X | Y` thanks to `from __future__ import annotations` (a required import);

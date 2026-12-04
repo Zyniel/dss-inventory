@@ -91,7 +91,7 @@ Statuses in `codeenv_packages` (the same definitions as the `STATUS_*` constants
 | `NOT_REQUESTED` | not requested, but installed: a core package, a dependency, or installed another way |
 | `NOT_APPLICABLE` | requested only under environment markers that are false for this env |
 
-Environment markers are evaluated for the env's Python on Linux. A marker that cannot be evaluated (custom interpreter, no `packaging`, or a variable DSS does not record such as
+Environment markers are evaluated for the env's Python on Linux. A marker that cannot be evaluated (custom interpreter, or a variable DSS does not record such as
 `platform_machine`) gives `UNCHECKED`, never a guess from the machine running the inventory.
 
 ## Creation and build columns

@@ -5,8 +5,10 @@ project library. Code envs are now one area of a platform audit among several, a
 what a junior to intermediate developer reads in one sitting, with its shared parts (tables, error rows, writers)
 shaped for code envs. The library becomes one package, `src/dss_inventory/`, organised by area (`codeenvs/`, and the
 node's own row in `node.py`), and someone copies it by hand into `lib/python/dss_inventory/` of the project that runs
-it. What made the single file run anywhere stays: pandas is its only required dependency, it never imports
-`dataikuapi`, and it imports `dataiku` only when it writes a dataset.
+it. What made the single file run anywhere stays: it never imports `dataikuapi`, and it imports `dataiku` only when it
+writes a dataset. Its required dependencies are pandas and, since the restructuring, `packaging`, which comes with
+DSS's core packages (seen on 13.4.4; to check on 13.2.4): the fallback version comparison it replaced checked exact
+pins only.
 
 ## Considered options
 

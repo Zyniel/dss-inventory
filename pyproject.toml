@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Code env inventory for Dataiku DSS 13.2: packages, configs and permissions as pandas DataFrames"
 readme = "README.md"
 requires-python = ">=3.9"
-# Runtime: what the module needs inside DSS. packaging and openpyxl are optional there
-# (version checks fall back to exact pins; Excel output needs openpyxl).
+# Runtime: what the library needs inside DSS. pandas and packaging are required; openpyxl is optional there
+# (only the Excel output needs it).
 dependencies = [
     "pandas>=1.3",
     "packaging",

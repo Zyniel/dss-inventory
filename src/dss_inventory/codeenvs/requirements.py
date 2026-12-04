@@ -1,13 +1,16 @@
 """Parsing of requested package lines (requirements, conda spec) and installed ones (pip freeze).
 
-Pure functions over strings, with no pandas: versions and environment markers are checked with 'packaging' when it
-is available.
+Pure functions over strings, with no pandas: versions and environment markers are checked with 'packaging'.
 """
 
 from __future__ import annotations
 
 import re
 from typing import Any, Final, Literal, TypedDict
+
+from packaging.markers import InvalidMarker, Marker, UndefinedComparison, UndefinedEnvironmentName
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 
 REQUIREMENT_PATTERN = re.compile(
     r"""^\s*
@@ -24,8 +27,6 @@ INLINE_COMMENT_PATTERN = re.compile(r"\s+#")
 # Marker after a URL: whitespace then ';' (PEP 508). A ';' with no whitespace before it belongs to the URL.
 URL_MARKER_PATTERN = re.compile(r"\s+;")
 SDIST_SUFFIXES = (".tar.gz", ".tar.bz2", ".zip")
-# Plain release number: '1', '1.2', '1.2.0'.
-RELEASE_PATTERN = re.compile(r"^\d+(\.\d+)*$")
 # DSS interpreter name: PYTHON310 -> Python 3.10.
 INTERPRETER_PATTERN = re.compile(r"^PYTHON(?P<major>\d)(?P<minor>\d+)$")
 # Marker variables of a DSS node's platform (Linux). The others come from the Python running this module.
@@ -259,60 +260,12 @@ def parse_installed_line(line: str) -> InstalledLine:
     return parsed
 
 
-def release_numbers(version: str) -> list[int] | None:
-    """[1, 2] for '1.2' or '1.2.0' (trailing zeros dropped); None when the version is not plain numbers."""
-    if not RELEASE_PATTERN.match(version):
-        return None
-    numbers = [int(part) for part in version.split(".")]
-    while numbers and numbers[-1] == 0:
-        numbers.pop()
-    return numbers
-
-
-def same_version_without_packaging(pinned: str, installed: str) -> bool:
-    """Version equality when 'packaging' is missing: '1.0' equals '1.0.0'; other forms compare as text."""
-    pinned_numbers = release_numbers(pinned)
-    installed_numbers = release_numbers(installed)
-    if pinned_numbers is None or installed_numbers is None:
-        return pinned == installed
-    return pinned_numbers == installed_numbers
-
-
-def release_prefix_matches(prefix: str, installed: str) -> bool | None:
-    """Whether '1.0' is the start of '1.0.5' (or of '1', read as 1.0); None when either is not plain numbers."""
-    if not RELEASE_PATTERN.match(prefix) or not RELEASE_PATTERN.match(installed):
-        return None
-    prefix_numbers = [int(part) for part in prefix.split(".")]
-    installed_numbers = [int(part) for part in installed.split(".")]
-    while len(installed_numbers) < len(prefix_numbers):
-        installed_numbers.append(0)
-    return installed_numbers[: len(prefix_numbers)] == prefix_numbers
-
-
-def allows_without_packaging(specifier: str, version: str) -> bool | None:
-    """Specifier check when 'packaging' is missing: an exact pin '==X' or a prefix '==X.*' alone, else None."""
-    pinned = exact_pin_version(specifier)
-    if pinned is not None:
-        return same_version_without_packaging(pinned, version)
-    if specifier.startswith("==") and specifier.endswith(".*") and "," not in specifier:
-        return release_prefix_matches(specifier[len("==") : -len(".*")], version)
-    return None
-
-
 def specifier_allows(specifier: str, version: str) -> bool | None:
-    """True/False when the specifier can be evaluated, None when it cannot.
-
-    Uses 'packaging' when available; without it, only exact pins and '==X.*' prefixes are checked.
-    """
+    """True/False when the specifier can be evaluated, None when it cannot (a URL, an invalid specifier or version)."""
     if not specifier:
         return True
     if specifier.startswith("@"):
         return None
-    try:
-        from packaging.specifiers import InvalidSpecifier, SpecifierSet
-        from packaging.version import InvalidVersion, Version
-    except ImportError:
-        return allows_without_packaging(specifier, version)
     try:
         return Version(version) in SpecifierSet(specifier)
     except (InvalidSpecifier, InvalidVersion):
@@ -331,18 +284,13 @@ def marker_applies(marker: str, python_version: str | None) -> bool | None:
     """Whether a requirement's environment marker holds for the code env; None when it cannot be told.
 
     python_version is the env's ('3.10', see env_python_version) and the platform is Linux.
-    None without 'packaging', without python_version, or for a marker on a variable DSS does not record
-    (NODE_ONLY_MARKER_PATTERN): the values of the machine running this module would be a guess.
+    None without python_version, or for a marker on a variable DSS does not record (NODE_ONLY_MARKER_PATTERN): the
+    values of the machine running this module would be a guess.
     """
     if not marker:
         return True
     if python_version is None or NODE_ONLY_MARKER_PATTERN.search(marker):
         return None
-    try:
-        from packaging.markers import InvalidMarker, Marker, UndefinedComparison, UndefinedEnvironmentName
-    except ImportError:
-        return None
-
     environment = dict(LINUX_MARKER_ENVIRONMENT)
     environment["python_version"] = python_version
     try:
@@ -352,13 +300,9 @@ def marker_applies(marker: str, python_version: str | None) -> bool | None:
 
 
 def version_sort_key(version: Any) -> tuple[int, Any]:
-    """Sort key for versions: numeric with 'packaging', text otherwise; missing versions first."""
+    """Sort key for versions: numeric when 'packaging' reads them, text otherwise; missing versions first."""
     if not isinstance(version, str) or not version:
         return (0, "")
-    try:
-        from packaging.version import InvalidVersion, Version
-    except ImportError:
-        return (2, version)
     try:
         return (1, Version(version))
     except InvalidVersion:

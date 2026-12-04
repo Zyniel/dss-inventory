@@ -22,7 +22,7 @@ after each edit) enforce these:
 - `mypy --strict`. An untyped third-party package gets a targeted override in `pyproject.toml`, never a global
   ignore.
 - `tests/test_module_rules.py`: entry points that use the library call `logging.basicConfig`; every file of the
-  library imports only pandas at load time; `dataiku` is imported only in `outputs.write_dss_datasets`.
+  library imports only pandas and `packaging` at load time; `dataiku` is imported only in `outputs.write_dss_datasets`.
 
 ## Public API
 

@@ -17,8 +17,8 @@ PACKAGE_DIR = ROOT / "src" / "dss_inventory"
 PACKAGE_PATHS = sorted(PACKAGE_DIR.rglob("*.py"))
 README_PATH = ROOT / "README.md"
 ENTRY_POINT_PATHS = sorted([*(ROOT / "scripts").glob("*.py"), *(ROOT / "dss").glob("*.py")])
-# The only third-party package the library may import at load time (it runs in any DSS code env), besides itself
-MODULE_RUNTIME_DEPENDENCIES = {"pandas"}
+# The only third-party packages the library may import at load time (it runs in any DSS code env), besides itself
+MODULE_RUNTIME_DEPENDENCIES = {"pandas", "packaging"}
 # dataiku exists only inside DSS: the library imports it in this function of this file, when a dataset is written
 DATAIKU_IMPORT_FUNCTION = "write_dss_datasets"
 DATAIKU_IMPORT_PATH = PACKAGE_DIR / "outputs.py"
@@ -76,7 +76,7 @@ def test_entry_points_that_use_the_module_configure_logging(path: Path) -> None:
 
 @pytest.mark.skipif(sys.version_info < (3, 10), reason="sys.stdlib_module_names needs Python 3.10")
 @pytest.mark.parametrize("path", PACKAGE_PATHS, ids=lambda path: path.relative_to(PACKAGE_DIR).as_posix())
-def test_library_loads_with_pandas_only(path: Path) -> None:
+def test_library_loads_with_its_dependencies_only(path: Path) -> None:
     allowed = set(sys.stdlib_module_names) | {"__future__", "dss_inventory"} | MODULE_RUNTIME_DEPENDENCIES
     third_party = set()
     for statement in parse(path).body:

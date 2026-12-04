@@ -8,7 +8,6 @@ from __future__ import annotations
 import io
 import logging
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -164,37 +163,6 @@ def test_markers_on_the_node_machine_are_not_guessed(marker: str) -> None:
 def test_requested_issues_leave_out_markers_that_do_not_apply() -> None:
     packages = probe_packages(spec=f"{WINDOWS_ONLY}\nmissing-lib==1.0", installed="pandas==2.2.3")
     assert list(codeenvs.requested_issues(packages)["package"]) == ["missing-lib"]
-
-
-def hide_packaging(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every 'import packaging...' fail, as in a DSS code env without the package."""
-    for module_name in ("packaging", "packaging.specifiers", "packaging.version", "packaging.markers"):
-        monkeypatch.setitem(sys.modules, module_name, None)
-
-
-@pytest.mark.parametrize(
-    ("spec", "installed", "status"),
-    [
-        ("foo==1.0", "foo==1.0.0", codeenvs.STATUS_OK),  # same release, written differently
-        ("foo==1.0", "foo==1.0.1", codeenvs.STATUS_OUT_OF_SPEC),
-        ("foo>=1.0", "foo==1.0.1", codeenvs.STATUS_UNCHECKED),  # ranges need packaging
-        ("foo==1.0 ; sys_platform == 'win32'", "bar==1.0", codeenvs.STATUS_UNCHECKED),  # markers need packaging
-        ("foo==1.0.*", "foo==1.0.5", codeenvs.STATUS_OK),  # prefix match (what a conda 'foo=1.0' becomes)
-        ("foo==1.0.*", "foo==1.1", codeenvs.STATUS_OUT_OF_SPEC),
-        ("foo==1.0.*", "foo==1", codeenvs.STATUS_OK),  # 1 is 1.0
-    ],
-)
-def test_without_packaging_pins_compare_releases(
-    monkeypatch: pytest.MonkeyPatch, spec: str, installed: str, status: str
-) -> None:
-    hide_packaging(monkeypatch)
-    assert probe_row("foo", spec=spec, installed=installed)["status"] == status
-
-
-def test_without_packaging_conda_pin_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
-    hide_packaging(monkeypatch)
-    row = probe_row("numpy", conda_spec="numpy=1.26.4", installed="numpy==1.26.4")
-    assert row["status"] == codeenvs.STATUS_OK
 
 
 @pytest.mark.parametrize(

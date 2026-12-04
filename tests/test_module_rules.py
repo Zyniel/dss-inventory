@@ -22,6 +22,8 @@ MODULE_RUNTIME_DEPENDENCIES = {"pandas"}
 DATAIKU_IMPORT_FUNCTION = "write_dss_datasets"
 # Header row of the README table that defines each package status
 STATUS_TABLE_HEADER = "| Status | Meaning |"
+# Header row of the README table that defines each build outcome (last_build_outcome)
+OUTCOME_TABLE_HEADER = "| Outcome | Meaning |"
 
 
 def parse(path: Path) -> ast.Module:
@@ -96,24 +98,24 @@ def test_dataiku_is_imported_only_where_datasets_are_written() -> None:
     assert dataiku_import_lines(tree) == allowed_lines
 
 
-def module_statuses() -> set[str]:
-    """Values of the module-level STATUS_* constants."""
-    statuses = set()
+def module_constant_values(prefix: str) -> set[str]:
+    """Values of the module-level constants whose name starts with prefix (STATUS_...)."""
+    values = set()
     for node in parse(MODULE_PATH).body:
         if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Constant):
             continue
         for target in node.targets:
-            if isinstance(target, ast.Name) and target.id.startswith("STATUS_"):
-                statuses.add(node.value.value)
-    return statuses
+            if isinstance(target, ast.Name) and target.id.startswith(prefix):
+                values.add(node.value.value)
+    return values
 
 
-def readme_statuses() -> set[str]:
-    """Statuses in the first column of the README status table (empty when the table is missing)."""
-    statuses = set()
+def readme_table_values(table_header: str) -> set[str]:
+    """Values in the first column of the README table under this header line (empty when the table is missing)."""
+    values = set()
     in_table = False
     for line in README_PATH.read_text(encoding="utf-8").splitlines():
-        if line.startswith(STATUS_TABLE_HEADER):
+        if line.startswith(table_header):
             in_table = True
             continue
         if not in_table:
@@ -122,11 +124,17 @@ def readme_statuses() -> set[str]:
             break
         first_cell = line.split("|")[1].strip()
         if first_cell.startswith("`"):
-            statuses.add(first_cell.strip("`"))
-    return statuses
+            values.add(first_cell.strip("`"))
+    return values
 
 
 def test_readme_defines_every_status() -> None:
     # Docs move with the code: whoever reads the packages dataset looks a status up in README.md
-    assert module_statuses(), "no STATUS_* constant found in the module: update this rule"
-    assert readme_statuses() == module_statuses()
+    assert module_constant_values("STATUS_"), "no STATUS_* constant found in the module: update this rule"
+    assert readme_table_values(STATUS_TABLE_HEADER) == module_constant_values("STATUS_")
+
+
+def test_readme_defines_every_build_outcome() -> None:
+    # Whoever reads last_build_outcome in the configs dataset looks the value up in README.md
+    assert module_constant_values("BUILD_OUTCOME_"), "no BUILD_OUTCOME_* constant found in the module: update this rule"
+    assert readme_table_values(OUTCOME_TABLE_HEADER) == module_constant_values("BUILD_OUTCOME_")

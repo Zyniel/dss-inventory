@@ -60,7 +60,14 @@ module.
 - `nodes` has one row per node in the run, unreachable nodes included. `default_python_env` is a code env name,
   `BUILTIN` (no default set: projects get the built-in env) or empty (unknown).
 - README.md defines every package status in a table, in the same words as the `STATUS_*` comment block;
-  `test_readme_defines_every_status` fails when a status is missing from it.
+  `test_readme_defines_every_status` fails when a status is missing from it. The same goes for build outcomes
+  (`BUILD_OUTCOME_*`, `test_readme_defines_every_build_outcome`).
+- Dates are naive UTC (`datetime64[ns]`, no time zone: Excel rejects aware ones, DSS reads naive ones as UTC), and
+  keep that type when empty (`DATE_COLUMNS`). A date the server writes in its own time zone is converted, or left
+  empty when its offset cannot be told.
+- The build columns of `configs` come from the env's build logs, an undocumented format: they are empty where the
+  logs are not read (Automation nodes, R envs) or not there, and an unreadable or unrecognised log adds an
+  `errors` row. Never a guess (ADR 0003).
 - `permissions` is per env, never per version. Owner and "usable by all" are rows
   (`grantee_type` = owner / everyone) next to group and user grants.
 - Package names are compared after PEP 503 normalisation (`normalize_package_name`).

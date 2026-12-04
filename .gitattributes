@@ -1,2 +1,4 @@
 # Shell hooks must keep LF line endings, even on Windows checkouts (core.autocrlf)
 .githooks/* text eol=lf
+# Fixtures are the exact bytes DSS served: keep their line endings and encoding
+tests/fixtures/** -text

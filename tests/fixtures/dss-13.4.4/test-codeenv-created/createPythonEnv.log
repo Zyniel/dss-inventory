@@ -1,0 +1,324 @@
+
+*********************************************************
+*********************************************************
+*
+* create empty env
+*
+* <AC:user:admin> at 2026/12/03 15:03:19.242
+*
+* command : /home/dataiku/dataiku-dss-13.4.4/scripts/_create-virtualenv.sh /home/dataiku/dss/bin/python -p python3.9 /home/dataiku/dss/code-envs/python/test-codeenv
+*
+*********************************************************
+*********************************************************
+created virtual environment CPython3.9.20.final.0-64 in 353ms
+  creator CPython3Posix(dest=/home/dataiku/dss/code-envs/python/test-codeenv, clear=False, no_vcs_ignore=False, global=False)
+  seeder FromAppData(download=False, pip=bundle, setuptools=bundle, wheel=bundle, via=copy, app_data_dir=/home/dataiku/.local/share/virtualenv)
+    added seed packages: pip==24.2, setuptools==74.1.2, wheel==0.44.0
+  activators BashActivator,CShellActivator,FishActivator,NushellActivator,PowerShellActivator,PythonActivator
+
+*********************************************************
+*********************************************************
+*
+* list packages
+*
+* <AC:user:admin> at 2026/12/03 15:03:19.815
+*
+* command : /home/dataiku/dss/code-envs/python/test-codeenv/bin/python -m pip freeze -l
+*
+*********************************************************
+*********************************************************
+Installing from Pip requirements:
+
+pandas>=2.2,<2.3
+numpy<1.27
+python-dateutil >=2.8.2,<3
+urllib3<2
+requests<3
+
+decorator==5.1.1
+ipykernel==6.23.3
+ipython>=8.12,<8.13
+ipython_genutils==0.2.0
+jupyter_client==6.1.12
+jupyter_core==4.12.0
+pexpect==4.8.0
+pickleshare==0.7.5
+ptyprocess==0.7.0
+pyzmq==23.2.1
+simplegeneric==0.8.1
+tornado>=6.3,<6.5
+traitlets==5.9.0
+
+
+*********************************************************
+*********************************************************
+*
+* install packages
+*
+* <AC:user:admin> at 2026/12/03 15:03:20.092
+*
+* command : /home/dataiku/dss/code-envs/python/test-codeenv/bin/python -m pip install --upgrade -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt
+*
+*********************************************************
+*********************************************************
+Collecting pandas<2.3,>=2.2 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 2))
+  Downloading pandas-2.2.3-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (89 kB)
+Collecting numpy<1.27 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 3))
+  Downloading numpy-1.26.4-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (61 kB)
+Collecting python-dateutil<3,>=2.8.2 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 4))
+  Downloading python_dateutil-2.9.0.post0-py2.py3-none-any.whl.metadata (8.4 kB)
+Collecting urllib3<2 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 5))
+  Downloading urllib3-1.26.20-py2.py3-none-any.whl.metadata (50 kB)
+Collecting requests<3 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 6))
+  Downloading requests-2.32.5-py3-none-any.whl.metadata (4.9 kB)
+Collecting decorator==5.1.1 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 8))
+  Downloading decorator-5.1.1-py3-none-any.whl.metadata (4.0 kB)
+Collecting ipykernel==6.23.3 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading ipykernel-6.23.3-py3-none-any.whl.metadata (6.3 kB)
+Collecting ipython<8.13,>=8.12 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading ipython-8.12.3-py3-none-any.whl.metadata (5.7 kB)
+Collecting ipython_genutils==0.2.0 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 11))
+  Downloading ipython_genutils-0.2.0-py2.py3-none-any.whl.metadata (755 bytes)
+Collecting jupyter_client==6.1.12 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 12))
+  Downloading jupyter_client-6.1.12-py3-none-any.whl.metadata (4.3 kB)
+Collecting jupyter_core==4.12.0 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 13))
+  Downloading jupyter_core-4.12.0-py3-none-any.whl.metadata (4.7 kB)
+Collecting pexpect==4.8.0 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 14))
+  Downloading pexpect-4.8.0-py2.py3-none-any.whl.metadata (2.2 kB)
+Collecting pickleshare==0.7.5 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 15))
+  Downloading pickleshare-0.7.5-py2.py3-none-any.whl.metadata (1.5 kB)
+Collecting ptyprocess==0.7.0 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 16))
+  Downloading ptyprocess-0.7.0-py2.py3-none-any.whl.metadata (1.3 kB)
+Collecting pyzmq==23.2.1 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 17))
+  Downloading pyzmq-23.2.1-cp39-cp39-manylinux_2_12_x86_64.manylinux2010_x86_64.whl.metadata (4.8 kB)
+Collecting simplegeneric==0.8.1 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 18))
+  Downloading simplegeneric-0.8.1.zip (12 kB)
+  Preparing metadata (setup.py): started
+  Preparing metadata (setup.py): finished with status 'done'
+Collecting tornado<6.5,>=6.3 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 19))
+  Downloading tornado-6.4.2-cp38-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (2.5 kB)
+Collecting traitlets==5.9.0 (from -r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 20))
+  Downloading traitlets-5.9.0-py3-none-any.whl.metadata (10 kB)
+Collecting comm>=0.1.1 (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading comm-0.2.3-py3-none-any.whl.metadata (3.7 kB)
+Collecting debugpy>=1.6.5 (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading debugpy-1.8.21-py2.py3-none-any.whl.metadata (1.5 kB)
+Collecting matplotlib-inline>=0.1 (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading matplotlib_inline-0.2.2-py3-none-any.whl.metadata (2.4 kB)
+Collecting nest-asyncio (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading nest_asyncio-1.6.0-py3-none-any.whl.metadata (2.8 kB)
+Collecting packaging (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading packaging-26.3-py3-none-any.whl.metadata (3.5 kB)
+Collecting psutil (from ipykernel==6.23.3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 9))
+  Downloading psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl.metadata (22 kB)
+Collecting pytz>=2020.1 (from pandas<2.3,>=2.2->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 2))
+  Downloading pytz-2026.6-py2.py3-none-any.whl.metadata (22 kB)
+Collecting tzdata>=2022.7 (from pandas<2.3,>=2.2->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 2))
+  Downloading tzdata-2026.6-py2.py3-none-any.whl.metadata (1.4 kB)
+Collecting six>=1.5 (from python-dateutil<3,>=2.8.2->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 4))
+  Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+Collecting charset_normalizer<4,>=2 (from requests<3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 6))
+  Downloading charset_normalizer-3.5.3-cp39-cp39-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (43 kB)
+Collecting idna<4,>=2.5 (from requests<3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 6))
+  Downloading idna-3.20-py3-none-any.whl.metadata (7.2 kB)
+Collecting certifi>=2017.4.17 (from requests<3->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 6))
+  Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+Collecting backcall (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading backcall-0.2.0-py2.py3-none-any.whl.metadata (2.0 kB)
+Collecting jedi>=0.16 (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading jedi-0.19.2-py2.py3-none-any.whl.metadata (22 kB)
+Collecting prompt-toolkit!=3.0.37,<3.1.0,>=3.0.30 (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading prompt_toolkit-3.0.52-py3-none-any.whl.metadata (6.4 kB)
+Collecting pygments>=2.4.0 (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading pygments-2.21.0-py3-none-any.whl.metadata (2.5 kB)
+Collecting stack-data (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading stack_data-0.6.3-py3-none-any.whl.metadata (18 kB)
+Collecting typing-extensions (from ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+Collecting parso<0.9.0,>=0.8.4 (from jedi>=0.16->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading parso-0.8.7-py2.py3-none-any.whl.metadata (8.2 kB)
+Collecting wcwidth (from prompt-toolkit!=3.0.37,<3.1.0,>=3.0.30->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading wcwidth-0.9.5-py3-none-any.whl.metadata (26 kB)
+Collecting executing>=1.2.0 (from stack-data->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading executing-2.3.0-py3-none-any.whl.metadata (9.1 kB)
+Collecting asttokens>=2.1.0 (from stack-data->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading asttokens-3.0.2-py3-none-any.whl.metadata (5.7 kB)
+Collecting pure-eval (from stack-data->ipython<8.13,>=8.12->-r /home/dataiku/dss/tmp/pip-requirements-install/req18102795531597179713.txt (line 10))
+  Downloading pure_eval-0.2.4-py3-none-any.whl.metadata (6.4 kB)
+Downloading decorator-5.1.1-py3-none-any.whl (9.1 kB)
+Downloading ipykernel-6.23.3-py3-none-any.whl (152 kB)
+Downloading ipython_genutils-0.2.0-py2.py3-none-any.whl (26 kB)
+Downloading jupyter_client-6.1.12-py3-none-any.whl (112 kB)
+Downloading jupyter_core-4.12.0-py3-none-any.whl (89 kB)
+Downloading pexpect-4.8.0-py2.py3-none-any.whl (59 kB)
+Downloading pickleshare-0.7.5-py2.py3-none-any.whl (6.9 kB)
+Downloading ptyprocess-0.7.0-py2.py3-none-any.whl (13 kB)
+Downloading pyzmq-23.2.1-cp39-cp39-manylinux_2_12_x86_64.manylinux2010_x86_64.whl (1.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.1/1.1 MB 13.5 MB/s eta 0:00:00
+Downloading traitlets-5.9.0-py3-none-any.whl (117 kB)
+Downloading pandas-2.2.3-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (13.1 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 13.1/13.1 MB 14.3 MB/s eta 0:00:00
+Downloading numpy-1.26.4-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (18.2 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 18.2/18.2 MB 16.3 MB/s eta 0:00:00
+Downloading python_dateutil-2.9.0.post0-py2.py3-none-any.whl (229 kB)
+Downloading urllib3-1.26.20-py2.py3-none-any.whl (144 kB)
+Downloading requests-2.32.5-py3-none-any.whl (64 kB)
+Downloading ipython-8.12.3-py3-none-any.whl (798 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 798.3/798.3 kB 12.6 MB/s eta 0:00:00
+Downloading tornado-6.4.2-cp38-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl (437 kB)
+Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+Downloading charset_normalizer-3.5.3-cp39-cp39-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (264 kB)
+Downloading comm-0.2.3-py3-none-any.whl (7.3 kB)
+Downloading debugpy-1.8.21-py2.py3-none-any.whl (5.4 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.4/5.4 MB 14.0 MB/s eta 0:00:00
+Downloading idna-3.20-py3-none-any.whl (69 kB)
+Downloading jedi-0.19.2-py2.py3-none-any.whl (1.6 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.6/1.6 MB 14.7 MB/s eta 0:00:00
+Downloading matplotlib_inline-0.2.2-py3-none-any.whl (9.5 kB)
+Downloading prompt_toolkit-3.0.52-py3-none-any.whl (391 kB)
+Downloading pygments-2.21.0-py3-none-any.whl (1.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 13.1 MB/s eta 0:00:00
+Downloading pytz-2026.6-py2.py3-none-any.whl (506 kB)
+Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+Downloading tzdata-2026.6-py2.py3-none-any.whl (348 kB)
+Downloading backcall-0.2.0-py2.py3-none-any.whl (11 kB)
+Downloading nest_asyncio-1.6.0-py3-none-any.whl (5.2 kB)
+Downloading packaging-26.3-py3-none-any.whl (129 kB)
+Downloading psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl (155 kB)
+Downloading stack_data-0.6.3-py3-none-any.whl (24 kB)
+Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Downloading asttokens-3.0.2-py3-none-any.whl (28 kB)
+Downloading executing-2.3.0-py3-none-any.whl (29 kB)
+Downloading parso-0.8.7-py2.py3-none-any.whl (107 kB)
+Downloading pure_eval-0.2.4-py3-none-any.whl (11 kB)
+Downloading wcwidth-0.9.5-py3-none-any.whl (329 kB)
+Building wheels for collected packages: simplegeneric
+  Building wheel for simplegeneric (setup.py): started
+  Building wheel for simplegeneric (setup.py): finished with status 'done'
+  Created wheel for simplegeneric: filename=simplegeneric-0.8.1-py3-none-any.whl size=5059 sha256=73f559b9550623ff8cb0e726272f92f8dacc5e8aa19d7beeca91fa78a627a188
+  Stored in directory: /home/dataiku/.cache/pip/wheels/a7/bd/0d/d95b629ee4a7368830202858e45ac76cd837a42cafa50da81e
+Successfully built simplegeneric
+Installing collected packages: simplegeneric, pytz, pure-eval, ptyprocess, pickleshare, ipython_genutils, backcall, wcwidth, urllib3, tzdata, typing-extensions, traitlets, tornado, six, pyzmq, pygments, psutil, pexpect, parso, packaging, numpy, nest-asyncio, idna, executing, decorator, debugpy, comm, charset_normalizer, certifi, asttokens, stack-data, requests, python-dateutil, prompt-toolkit, matplotlib-inline, jupyter_core, jedi, pandas, jupyter_client, ipython, ipykernel
+Successfully installed asttokens-3.0.2 backcall-0.2.0 certifi-2026.11.20 charset_normalizer-3.5.3 comm-0.2.3 debugpy-1.8.21 decorator-5.1.1 executing-2.3.0 idna-3.20 ipykernel-6.23.3 ipython-8.12.3 ipython_genutils-0.2.0 jedi-0.19.2 jupyter_client-6.1.12 jupyter_core-4.12.0 matplotlib-inline-0.2.2 nest-asyncio-1.6.0 numpy-1.26.4 packaging-26.3 pandas-2.2.3 parso-0.8.7 pexpect-4.8.0 pickleshare-0.7.5 prompt-toolkit-3.0.52 psutil-7.2.2 ptyprocess-0.7.0 pure-eval-0.2.4 pygments-2.21.0 python-dateutil-2.9.0.post0 pytz-2026.6 pyzmq-23.2.1 requests-2.32.5 simplegeneric-0.8.1 six-1.17.0 stack-data-0.6.3 tornado-6.4.2 traitlets-5.9.0 typing-extensions-4.16.0 tzdata-2026.6 urllib3-1.26.20 wcwidth-0.9.5
+
+[notice] A new release of pip is available: 24.2 -> 26.0.1
+[notice] To update, run: /home/dataiku/dss/code-envs/python/test-codeenv/bin/python -m pip install --upgrade pip
+
+*********************************************************
+*********************************************************
+*
+* list packages
+*
+* <AC:user:admin> at 2026/12/03 15:03:30.868
+*
+* command : /home/dataiku/dss/code-envs/python/test-codeenv/bin/python -m pip freeze -l
+*
+*********************************************************
+*********************************************************
+asttokens==3.0.2
+backcall==0.2.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+comm==0.2.3
+debugpy==1.8.21
+decorator==5.1.1
+executing==2.3.0
+idna==3.20
+ipykernel==6.23.3
+ipython==8.12.3
+ipython-genutils==0.2.0
+jedi==0.19.2
+jupyter-client==6.1.12
+jupyter_core==4.12.0
+matplotlib-inline==0.2.2
+nest-asyncio==1.6.0
+numpy==1.26.4
+packaging==26.3
+pandas==2.2.3
+parso==0.8.7
+pexpect==4.8.0
+pickleshare==0.7.5
+prompt_toolkit==3.0.52
+psutil==7.2.2
+ptyprocess==0.7.0
+pure_eval==0.2.4
+Pygments==2.21.0
+python-dateutil==2.9.0.post0
+pytz==2026.6
+pyzmq==23.2.1
+requests==2.32.5
+simplegeneric==0.8.1
+six==1.17.0
+stack-data==0.6.3
+tornado==6.4.2
+traitlets==5.9.0
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==1.26.20
+wcwidth==0.9.5
+
+*********************************************************
+*********************************************************
+*
+* list packages
+*
+* <AC:user:admin> at 2026/12/03 15:03:31.005
+*
+* command : /home/dataiku/dss/code-envs/python/test-codeenv/bin/python -m pip freeze -l
+*
+*********************************************************
+*********************************************************
+asttokens==3.0.2
+backcall==0.2.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+comm==0.2.3
+debugpy==1.8.21
+decorator==5.1.1
+executing==2.3.0
+idna==3.20
+ipykernel==6.23.3
+ipython==8.12.3
+ipython-genutils==0.2.0
+jedi==0.19.2
+jupyter-client==6.1.12
+jupyter_core==4.12.0
+matplotlib-inline==0.2.2
+nest-asyncio==1.6.0
+numpy==1.26.4
+packaging==26.3
+pandas==2.2.3
+parso==0.8.7
+pexpect==4.8.0
+pickleshare==0.7.5
+prompt_toolkit==3.0.52
+psutil==7.2.2
+ptyprocess==0.7.0
+pure_eval==0.2.4
+Pygments==2.21.0
+python-dateutil==2.9.0.post0
+pytz==2026.6
+pyzmq==23.2.1
+requests==2.32.5
+simplegeneric==0.8.1
+six==1.17.0
+stack-data==0.6.3
+tornado==6.4.2
+traitlets==5.9.0
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==1.26.20
+wcwidth==0.9.5
+
+*********************************************************
+*********************************************************
+*
+* install jupyter support
+*
+* <AC:user:admin> at 2026/12/03 15:03:31.141
+*
+* command : /home/dataiku/dss/code-envs/python/test-codeenv/bin/python -u -m ipykernel install --user --name py-dku-venv-test-codeenv --display-name Python (env test-codeenv)
+*
+*********************************************************
+*********************************************************
+Installed kernelspec py-dku-venv-test-codeenv in /home/dataiku/dss/jupyter-run/jupyter/kernels/py-dku-venv-test-codeenv

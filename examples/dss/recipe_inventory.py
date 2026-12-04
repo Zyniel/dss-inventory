@@ -6,6 +6,7 @@ Setup
     1. Copy the folder src/dss_inventory/ into the project library (Libraries > lib/python/dss_inventory/).
     2. Create a Python recipe with no input and 5 dataset outputs:
        codeenv_packages, codeenv_configs, codeenv_permissions, inventory_nodes, inventory_errors.
+       Run it in the built-in env or a code env with packaging (Jupyter support installs it).
     3. List the nodes to read in the project variable inventory_nodes
        (Project > ... > Variables), url null for the node running this recipe:
        see NODE_LIST_EXAMPLE below.

@@ -17,7 +17,9 @@ its latest build log); no usage lookup.
 2. Create a Python recipe with no input and 5 dataset outputs
    (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `inventory_nodes`, `inventory_errors`)
    and paste one of the two example recipes of `examples/dss/` into it. They are examples of use, not part of the
-   library: adapt them (areas, dataset names, report folder) as the project needs.
+   library: adapt them (areas, dataset names, report folder) as the project needs. Run the recipe in DSS's
+   built-in env or in a code env with pandas and `packaging`: Jupyter support installs `packaging`, the core
+   packages alone do not.
    - `recipe_inventory_local.py` reads the node running the recipe, with no node list and no user
      secrets. Set `NODE_LABEL` in it (the node's name in the `node` column) and skip step 3.
    - `recipe_inventory.py` reads every node of a node list (step 3).

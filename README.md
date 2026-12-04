@@ -133,10 +133,13 @@ uv run scripts/check.py               # lint, format, types, tests on Python 3.1
 
 Coding rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
-Against a live node (writes to `output/`, git-ignored):
+Against a live node (writes to `output/`, git-ignored). The node URL and API key come from `DKU_DSS_URL` and
+`DKU_API_KEY`, all from one source: the file given with `--env-file` (`NAME = "value"` lines), else the environment,
+else `.env`. `.env` and `.env.*` are git-ignored, so a node can have its own file:
 
 ```powershell
 $env:DKU_DSS_URL = "https://<node>:<port>"
 $env:DKU_API_KEY = "<key>"
 uv run python scripts/run_against_node.py --node-label design-dev
+uv run python scripts/run_against_node.py --node-label automation-dev --env-file .env.automation-dev
 ```

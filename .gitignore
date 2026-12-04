@@ -10,8 +10,9 @@ __pycache__/
 dist/
 output/
 
-# Secrets: API keys stay in environment variables, never in the repo
+# Secrets: API keys stay in environment variables or in these files (one per node: .env.<node>), never in the repo
 .env
+.env.*
 *.key
 
 # IDE

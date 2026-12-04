@@ -3,10 +3,12 @@
 Development and validation tool only: in production the inventory runs inside DSS
 (examples/dss/recipe_inventory.py).
 
-    $env:DKU_DSS_URL = "https://<node>:<port>"      # PowerShell
-    $env:DKU_API_KEY = "<admin or 'Manage all code envs' key>"
     uv run python scripts/run_against_node.py --node-label design-dev
     uv run python scripts/run_against_node.py --node-label design-dev --env cdp-std-py310-2026q4
+    uv run python scripts/run_against_node.py --node-label design-dev --env-file .env.design-dev
+
+The node URL and an admin or 'Manage all code envs' key come from DKU_DSS_URL and DKU_API_KEY: in the file given
+with --env-file, else the environment, else .env (scripts/node_settings.py).
 
 Set REQUESTS_CA_BUNDLE if the node uses an internal certificate authority.
 Output goes to ./output/<node-label>/ (git-ignored).
@@ -16,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -26,6 +27,7 @@ import dataikuapi
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import dss_inventory as inv
+from node_settings import SettingsError, add_env_file_argument, read_node_settings
 
 
 def main() -> int:
@@ -33,7 +35,7 @@ def main() -> int:
 
     Returns:
         The process exit code: 0 on success, 1 when the node or the env cannot be read,
-        2 when DKU_DSS_URL or DKU_API_KEY is missing.
+        2 when the node URL or API key is missing.
     """
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -44,12 +46,13 @@ def main() -> int:
     parser.add_argument("--raw-desc", action="store_true", help="add raw_desc_json to codeenv_configs")
     parser.add_argument("--out-dir", default="output", help="output root directory")
     parser.add_argument("--csv-bom", action="store_true", help="start the CSV files with a UTF-8 BOM, for Excel")
+    add_env_file_argument(parser)
     arguments = parser.parse_args()
 
-    dss_url = os.environ.get("DKU_DSS_URL")
-    api_key = os.environ.get("DKU_API_KEY")
-    if not dss_url or not api_key:
-        print("Set DKU_DSS_URL and DKU_API_KEY first.", file=sys.stderr)
+    try:
+        dss_url, api_key = read_node_settings(arguments.env_file)
+    except SettingsError as error:
+        print(error, file=sys.stderr)
         return 2
 
     client = dataikuapi.DSSClient(dss_url, api_key)

@@ -32,6 +32,8 @@ scripts/check.py                 Every check a change must pass; .githooks/pre-c
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
 scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions, log lists and the env list as JSON
                                  (fixture material).
+scripts/node_settings.py         Node URL and API key of the two workstation tools: --env-file, else the environment,
+                                 else .env.
 CODING_STANDARDS.md              Public API, data model and code rules, read at review time.
 docs/adr/                        Decisions, one file each. docs/agents/ configures the Matt Pocock skills.
 .scratch/<feature>/issues/       Open work, one file per issue with a Status line.
@@ -74,7 +76,8 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
   Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
   never use `get_path()` (local filesystem folders only).
 - API keys and hostnames stay out of the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from
-  the environment. The node-list example recipe reads its node list from the project variable `inventory_nodes`
+  one source: the file given with `--env-file`, else the environment, else `.env` (`.env` and `.env.*` are
+  git-ignored). The node-list example recipe reads its node list from the project variable `inventory_nodes`
   (JSON list of `{"label", "url", "secret"}`, `url` null for the node running the recipe) and remote-node
   keys from the running user's secrets.
 
@@ -129,7 +132,8 @@ Verified on local Docker DSS 13.0.0 and 13.4.4 Design nodes (2026-12-04, `.scrat
 
 Tested against fakes, and run with the real `dataikuapi` 13.2.4 client on local Docker DSS 13.0.0 and 13.4.4 Design
 nodes (2026-12-04, issue 01 Comments; 13.0.0 had no code env). **Not yet run against a CDP node** (13.2.4) nor any
-Automation node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`.
+Automation node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`. Live runs on
+this workstation: `.scratch/live-validation/local-docker-nodes.md` (nodes, ports, settings files, API keys).
 
 ## Agent skills
 

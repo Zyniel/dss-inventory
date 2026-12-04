@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-import dss_inventory as cei
+import dss_inventory as inv
 from fakes import FakeDSS
 
 RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory_local.py"
-OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "codeenv_nodes", "codeenv_errors"}
+OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "inventory_nodes", "inventory_errors"}
 
 
 def run_recipe(dss: FakeDSS, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -37,7 +37,7 @@ def test_recipe_reads_the_node_running_it(monkeypatch: pytest.MonkeyPatch) -> No
     # No node list, no secrets, no remote client
     assert dss.local_client.auth_info_calls == 0
     assert dss.remote_keys == {}
-    nodes = dss.datasets["codeenv_nodes"]
+    nodes = dss.datasets["inventory_nodes"]
     assert [tuple(row) for row in nodes[["node", "default_python_env"]].itertuples(index=False)] == [
         (node_label, "cdp-std-py310-2026q4")
     ]
@@ -46,14 +46,14 @@ def test_recipe_reads_the_node_running_it(monkeypatch: pytest.MonkeyPatch) -> No
 def test_unreadable_env_stays_an_error_row(monkeypatch: pytest.MonkeyPatch) -> None:
     dss = FakeDSS()
     run_recipe(dss, monkeypatch)
-    errors = dss.datasets["codeenv_errors"]
-    assert list(errors["env_name"]) == ["forbidden_env"]
+    errors = dss.datasets["inventory_errors"]
+    assert list(errors["object"]) == ["PYTHON/forbidden_env"]
     assert "cdp-std-py310-2026q4" in set(dss.datasets["codeenv_packages"]["env_name"])
 
 
 def test_unreadable_env_list_fails_the_job(monkeypatch: pytest.MonkeyPatch) -> None:
     dss = FakeDSS()
     dss.local_client.list_error = PermissionError("403 Forbidden")
-    with pytest.raises(cei.NodeReadError, match="local"):
+    with pytest.raises(inv.AreaReadError, match="local"):
         run_recipe(dss, monkeypatch)
     assert dss.datasets == {}

@@ -1,4 +1,4 @@
-"""Rows of the packages, configs and permissions tables, built from one code env definition.
+"""The code env tables (codeenv_packages, codeenv_configs, codeenv_permissions) and their rows, from a definition.
 
 A definition comes from client.get_code_env(lang, name).get_settings().get_raw(): Design-node envs hold their
 settings and package lists at the top level, Automation-node envs under one of VERSION_BLOCK_KEYS.
@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any, TypedDict
 
-from dss_inventory.codeenvs.build_logs import empty_build_columns
+from dss_inventory.codeenvs.build_logs import BUILD_COLUMNS, empty_build_columns
 from dss_inventory.codeenvs.requirements import (
     KIND_OPTION,
     KIND_REQUIREMENT,
@@ -23,9 +23,9 @@ from dss_inventory.codeenvs.requirements import (
     parse_requested_line,
     specifier_allows,
 )
-from dss_inventory.inventory import Payload, Row, utc_timestamp
+from dss_inventory.inventory import Payload, Row, Table, utc_timestamp
 
-# Status of a code env x package row (status column of packages), set by compute_status:
+# Status of a code env x package row (status column of codeenv_packages), set by compute_status:
 #   OK                 requested and installed, at a version the request allows
 #   OUT_OF_SPEC        requested and installed, at a version the request does not allow
 #   UNCHECKED          requested, but not checkable: URL, editable, odd specifier, unknown version or marker
@@ -42,7 +42,7 @@ STATUS_NOT_REQUESTED = "NOT_REQUESTED"
 STATUS_NOT_APPLICABLE = "NOT_APPLICABLE"
 
 
-# Grantee type of a permissions row (grantee_type column), set by build_permission_rows and read_grant:
+# Grantee type of a codeenv_permissions row (grantee_type column), set by build_permission_rows and read_grant:
 #   owner     the env owner, who implicitly holds every right
 #   everyone  every user, when "Usable by all" is on: use only
 #   group     a group given an explicit permission
@@ -56,6 +56,76 @@ GRANTEE_USER = "user"
 # Keys under which an Automation-node definition holds its versions (see split_versions); a Design-node definition
 # has none of them.
 VERSION_BLOCK_KEYS = ("versions", "currentVersion", "noVersion")
+
+# One row per code env (x version) x package: requested_spec next to installed_version, and a status.
+PACKAGES_TABLE = Table(
+    "codeenv_packages",
+    (
+        "node",
+        "env_lang",
+        "env_name",
+        "version_id",
+        "deployment_mode",
+        "python_interpreter",
+        "core_packages_set",
+        "package",
+        "package_name",
+        "is_requested",
+        "requested_spec",
+        "requested_specifier",
+        "requested_pinned_version",
+        "is_installed",
+        "installed_version",
+        "install_source",
+        "status",
+    ),
+)
+# One row per code env (x version): its settings, then its creation (definition) and build columns (build logs).
+CONFIGS_TABLE = Table(
+    "codeenv_configs",
+    (
+        "node",
+        "env_lang",
+        "env_name",
+        "version_id",
+        "deployment_mode",
+        "python_interpreter",
+        "install_core_packages",
+        "core_packages_set",
+        "install_jupyter_support",
+        "conda",
+        "env_owner",
+        "usable_by_all",
+        "permissions_summary",
+        "all_container_confs",
+        "container_confs",
+        "requested_count",
+        "requested_options",
+        "installed_count",
+        "conda_spec_count",
+        "created_date",
+        "created_by",
+        *BUILD_COLUMNS,
+    ),
+    date_columns=("created_date", "last_build_date", "last_rebuild_date"),
+)
+# One row per code env x grantee (owner, everyone, group, user), never per version.
+PERMISSIONS_TABLE = Table(
+    "codeenv_permissions",
+    (
+        "node",
+        "env_lang",
+        "env_name",
+        "deployment_mode",
+        "env_owner",
+        "usable_by_all",
+        "grantee_type",
+        "grantee",
+        "can_use",
+        "can_update",
+        "can_manage_users",
+    ),
+)
 
 
 def first_setting(key: str, *sources: Payload) -> Any:
@@ -100,7 +170,7 @@ def read_env_owner(raw_env: Payload) -> Any:
 
 
 class Grant(TypedDict):
-    """One decoded DSS permission entry: who, and which rights. Its keys are permissions dataset columns."""
+    """One decoded DSS permission entry: who, and which rights. Its keys are codeenv_permissions columns."""
 
     grantee_type: str  # GRANTEE_GROUP or GRANTEE_USER
     grantee: Any  # group or user name as DSS returns it
@@ -127,7 +197,7 @@ def read_grant(permission: Payload) -> Grant:
 
 
 def format_permissions(permissions: list[Payload] | None) -> str:
-    """Compact text for the configs DataFrame: 'group:use+update+manage; user:use'."""
+    """Compact text for codeenv_configs: 'group:use+update+manage; user:use'."""
     if not permissions:
         return ""
     parts = []
@@ -154,7 +224,7 @@ def build_config_row(
     version_block: Payload,
     include_raw_desc: bool,
 ) -> Row:
-    """One row of the configs DataFrame for a code env (or one version of it on an Automation node).
+    """One row of codeenv_configs for a code env (or one version of it on an Automation node).
 
     Settings are looked up in the version's desc first, then in the env's desc (then the env's top level
     or its list entry for the few settings that can live there).
@@ -201,7 +271,7 @@ def build_config_row(
 
 
 def build_permission_rows(node_label: str, summary: Payload, raw_env: Payload) -> list[Row]:
-    """Rows of the permissions DataFrame: owner, 'everyone' if usable by all, then each group or user.
+    """Rows of codeenv_permissions: owner, 'everyone' if usable by all, then each group or user.
 
     Permissions are set on the env, not on its versions, so Automation envs get one set of rows.
     """
@@ -317,7 +387,7 @@ def compute_status(
 
 
 def build_package_rows(config_row: Row, version_block: Payload) -> list[Row]:
-    """Rows of the packages DataFrame: every package requested and/or installed in this env (version)."""
+    """Rows of codeenv_packages: every package requested and/or installed in this env (version)."""
     requested = requested_by_package(version_block)
     installed = installed_by_package(version_block)
     has_installed_list = bool(installed)

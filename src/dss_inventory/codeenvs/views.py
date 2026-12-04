@@ -36,7 +36,7 @@ def installed_version_labels(packages: pd.DataFrame) -> pd.Series:
 
 
 def find_package(packages: pd.DataFrame, package_name: str) -> pd.DataFrame:
-    """Rows of the packages DataFrame for one package (any spelling), newest installed version first."""
+    """Rows of codeenv_packages for one package (any spelling), newest installed version first."""
     wanted = normalize_package_name(package_name)
     matches = packages[packages["package"] == wanted].copy()
     matches["_env"] = env_labels(matches)

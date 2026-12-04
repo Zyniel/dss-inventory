@@ -2,13 +2,14 @@
 
 ## What this is
 
-A read-only inventory of **Dataiku DSS code envs** for ARVAL's CDP platform: DSS 13.2.4 on 15 nodes
-(Design and Automation), with Python 3.9 and 3.10 interpreters available for code envs.
-Code env management is a pain point for the platform team; this tool shows which library is
+A read-only inventory of **Dataiku DSS nodes** for ARVAL's CDP platform, to maintain and audit it: DSS 13.2.4 on
+15 nodes (Design and Automation), with Python 3.9 and 3.10 interpreters available for code envs. It reads a node
+area by area; the two areas are the node itself (`node.py`) and its **code envs** (`codeenvs/`), and no other is
+planned. Code env management is a pain point for the platform team; this tool shows which library is
 installed in which code env, at which version, against what was requested, plus each env's
 configuration and permissions.
 
-Conda envs are out of scope (unused on CDP, deprecated in DSS 15.x): the conda parsing in the module is kept
+Conda envs are out of scope (unused on CDP, deprecated in DSS 15.x): the conda parsing in the library is kept
 as-is and will never be checked on a live node.
 
 It is the companion of the **standard code env proposal** (`cdp-std-py310-2026q4` + ML flavour,
@@ -64,7 +65,7 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
 - **Python 3.9.** Annotations may use `X | Y` thanks to `from __future__ import annotations` (a required import);
   runtime code may not. The 3.9 test run and the gate catch the rest.
 - **pandas 1.3.5 to 2.2.** Recipes can run in older code envs. Filter out empty frames before `pd.concat`
-  (FutureWarning in 2.x, not caught by the tests), as `CodeEnvFrames.concat` does.
+  (FutureWarning in 2.x, not caught by the tests), as `Inventory.concat` does.
 - **dataiku-api-client 13.2.4.** Read code envs with `client.get_code_env(lang, name).get_settings().get_raw()`,
   and their logs with `list_logs()` and `get_log(name)` on the same handle (no tail option in 13.2.4).
   Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
@@ -83,7 +84,7 @@ Verified (docs, community, API client source):
   (`group`, `use`, `update`, `manageUsers`) and `usableByAll`.
 - Instance default env: general settings `codeEnvs.defaultPythonEnv`.
 - `dataikuapi` 13.2.4 raises `DataikuException` on HTTP errors (403, unknown env) but plain `requests`
-  exceptions when a node cannot be reached; the module wraps both (`NodeReadError`, `CodeEnvReadError`).
+  exceptions when a node cannot be reached; the library wraps both (`AreaReadError`, `CodeEnvReadError`).
 - `project.get_variables()` returns `{"standard": {...}, "local": {...}}` with JSON types kept (a list stays
   a list). How `dataiku.get_custom_variables()` returns a list variable is not documented for DSS 13.
 
@@ -113,7 +114,7 @@ Verified on a live DSS 13.4.4 Design node (2026-12-04, `.scratch/codeenv-build-d
 ## Status
 
 Tested against the real `dataikuapi` 13.2.4 client over a faked HTTP layer, **not yet run against a live DSS
-node**, except for the build columns of `configs`, whose rules were checked on a local DSS 13.4.4 Design node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`.
+node**, except for the build columns of `codeenv_configs`, whose rules were checked on a local DSS 13.4.4 Design node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`.
 
 ## Agent skills
 

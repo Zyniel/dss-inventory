@@ -1,9 +1,9 @@
-"""DSS Python recipe: code env inventory of one or several DSS nodes.
+"""DSS Python recipe: inventory of one or several DSS nodes (the node itself and its code envs).
 
 Setup
     1. Copy the folder src/dss_inventory/ into the project library (Libraries > lib/python/dss_inventory/).
     2. Create a Python recipe with no input and 5 dataset outputs:
-       codeenv_packages, codeenv_configs, codeenv_permissions, codeenv_nodes, codeenv_errors.
+       codeenv_packages, codeenv_configs, codeenv_permissions, inventory_nodes, inventory_errors.
     3. List the nodes to read in the project variable codeenv_inventory_nodes
        (Project > ... > Variables), url null for the node running this recipe:
        see NODE_LIST_EXAMPLE below.
@@ -11,15 +11,16 @@ Setup
        (Profile > Credentials > Other credentials) under the name given in "secret".
     5. Run it as a user (or a scenario "Run as" user) who is admin or has
        "Manage all code envs" on every listed node. Without admin rights a node's default env
-       stays empty in codeenv_nodes, with a row in codeenv_errors.
+       stays empty in inventory_nodes, with a row in inventory_errors.
     6. Optional: add a managed folder output and set REPORT_FOLDER to its name or id
        to also get an Excel workbook and CSV files, one sub-folder per run date.
        The CSVs are UTF-8 without a BOM; set CSV_INCLUDE_BOM to True if people open them
        in Excel by double-click (or have them open the workbook instead).
 
-Failures (docs/adr/0001): a node that cannot be read, or a code env that cannot be read or parsed,
-becomes a row in codeenv_errors and the job goes on. A missing or invalid node list, or a missing
-user secret, fails the job before anything is read.
+Failures (docs/adr/0001): a code env that cannot be read or parsed is a row in inventory_errors, written by
+dss_inventory. An area of a node that cannot be read (AreaReadError: node down, wrong API key, missing rights)
+becomes a row in inventory_errors here, with Inventory.from_error, and the job goes on with the next area and
+node. A missing or invalid node list, or a missing user secret, fails the job before anything is read.
 
 The node list is read here, not in dss_inventory (docs/adr/0002): the library reads the node
 behind the client it is given, and this recipe chooses the nodes and builds their clients.
@@ -29,8 +30,11 @@ installed_version and status. Pivot it with a Pivot recipe
 (rows: package, columns: env_name, value: installed_version).
 codeenv_permissions: one row per code env x grantee (owner, everyone, group, user)
 with can_use / can_update / can_manage_users.
-codeenv_nodes: one row per listed node, with default_python_env: the code env its projects get
+inventory_nodes: one row per listed node, with default_python_env: the code env its projects get
 when they choose none, BUILTIN for DSS's built-in env, empty when it could not be read.
+
+Each table is written to the dataset of the same name; write_dss_datasets(inventory, {"codeenv_packages": "..."})
+writes chosen tables to other datasets.
 """
 
 from __future__ import annotations
@@ -43,20 +47,15 @@ from typing import Any
 import dataiku
 import dataikuapi
 
-import dss_inventory as cei
+import dss_inventory as inv
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 LANGUAGES = ["PYTHON"]  # add "R" to include R code envs
 
-OUTPUT_DATASETS = {
-    "packages": "codeenv_packages",
-    "configs": "codeenv_configs",
-    "permissions": "codeenv_permissions",
-    "nodes": "codeenv_nodes",
-    "errors": "codeenv_errors",
-}
+# The areas read on each node, in order: the node's own row, then its code envs
+AREAS: list[inv.Area] = [inv.Node(), inv.CodeEnvs(languages=LANGUAGES)]
 
 REPORT_FOLDER = None  # e.g. "codeenv_reports": managed folder output for the Excel + CSV snapshot
 CSV_INCLUDE_BOM = False  # True if people open the CSVs in Excel by double-click (accents need a BOM there)
@@ -205,23 +204,24 @@ clients = []
 for node in nodes:
     clients.append(client_for(node, secrets))
 
-# Inventory: a node that cannot be read becomes an error row and does not hide the others.
-node_results = []
+# Inventory: an area that cannot be read becomes an error row and hides neither the other areas nor the other nodes.
+parts = []
 for node, client in zip(nodes, clients):
-    try:
-        node_results.append(cei.get_all_code_env_frames(client, node_label=node.label, languages=LANGUAGES))
-    except cei.NodeReadError as error:
-        logger.warning("%s", error)
-        node_results.append(cei.error_frames(node.label, error))
+    for area in AREAS:
+        try:
+            parts.append(area.read(client, node.label))
+        except inv.AreaReadError as error:
+            logger.warning("%s", error)
+            parts.append(inv.Inventory.from_error(node.label, area, error))
 
-frames = cei.CodeEnvFrames.concat(node_results)
-cei.write_dss_datasets(frames, OUTPUT_DATASETS)
+inventory = inv.Inventory.concat(parts)
+inv.write_dss_datasets(inventory)
 
 if REPORT_FOLDER:
     report_folder = dataiku.Folder(REPORT_FOLDER)
     run_date = date.today().isoformat()
-    print(cei.write_excel(frames, report_folder, sub_path=run_date))
-    for written_path in cei.write_csv_files(frames, report_folder, sub_path=run_date, include_bom=CSV_INCLUDE_BOM):
+    print(inv.write_excel(inventory, report_folder, sub_path=run_date))
+    for written_path in inv.write_csv_files(inventory, report_folder, sub_path=run_date, include_bom=CSV_INCLUDE_BOM):
         print(written_path)
 
-print(frames.packages["status"].value_counts())
+print(inventory["codeenv_packages"]["status"].value_counts())

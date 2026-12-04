@@ -3,7 +3,7 @@
 Status: ready-for-agent
 Blocked by: 02
 
-For each anonymised dump in `tests/fixtures/raw/`, add a test through `get_code_env_frames` with the fake client
+For each anonymised dump in `tests/fixtures/raw/`, add a test through `codeenvs.read_one` with the fake client
 (`tests/fakes.py`) that loads the file and checks the configs, packages and permissions rows against what the
 DSS UI shows for that env.
 

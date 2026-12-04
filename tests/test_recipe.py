@@ -13,12 +13,12 @@ from typing import Any
 
 import pytest
 
-import dss_inventory as cei
+import dss_inventory as inv
 from fakes import FakeClient, FakeDSS
 
 RECIPE_PATH = Path(__file__).resolve().parents[1] / "dss" / "recipe_codeenv_inventory.py"
 NODE_LIST_VARIABLE = "codeenv_inventory_nodes"
-OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "codeenv_nodes", "codeenv_errors"}
+OUTPUT_DATASETS = {"codeenv_packages", "codeenv_configs", "codeenv_permissions", "inventory_nodes", "inventory_errors"}
 DESIGN_NODE = {"label": "design-test", "url": None, "secret": None}
 AUTOMATION_NODE = {"label": "automation-test", "url": "https://automation-test.example:11200", "secret": "DSS_KEY_AUTO"}
 
@@ -44,7 +44,7 @@ def run_recipe_expecting_node_list_error(dss: FakeDSS, monkeypatch: pytest.Monke
         run_recipe(dss, monkeypatch)
     assert type(caught.value).__name__ == "NodeListError"
     # A recipe error, not one of the module's (docs/adr/0002)
-    assert not isinstance(caught.value, cei.CodeEnvInventoryError)
+    assert not isinstance(caught.value, inv.InventoryError)
     assert dss.datasets == {}
     return caught.value
 
@@ -60,6 +60,7 @@ def test_recipe_reads_every_node(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     node_down = FakeClient()
     node_down.list_error = ConnectionError("Max retries exceeded")
+    node_down.general_settings_error = ConnectionError("Max retries exceeded")
     dss = FakeDSS(
         node_list([DESIGN_NODE, AUTOMATION_NODE, unreachable_node]),
         secrets={"DSS_KEY_AUTO": "key-auto", "DSS_KEY_PROD": "key-prod"},
@@ -76,13 +77,16 @@ def test_recipe_reads_every_node(monkeypatch: pytest.MonkeyPatch) -> None:
     assert dss.remote_keys == {AUTOMATION_NODE["url"]: "key-auto", unreachable_node["url"]: "key-prod"}
     assert set(dss.datasets) == OUTPUT_DATASETS
     assert set(dss.datasets["codeenv_packages"]["node"]) == {"design-test", "automation-test"}
-    errors = dss.datasets["codeenv_errors"]
+    errors = dss.datasets["inventory_errors"]
     prod_errors = errors[errors["node"] == "automation-prod"]
-    assert len(prod_errors) == 1
-    assert prod_errors.iloc[0]["env_name"] is None
-    assert prod_errors.iloc[0]["error"].startswith("NodeReadError: Node 'automation-prod'")
+    # One row per area: the node area absorbs its error, the code env area raises and the recipe records it
+    assert [tuple(row) for row in prod_errors[["area", "object"]].itertuples(index=False)] == [
+        ("node", None),
+        ("codeenvs", None),
+    ]
+    assert prod_errors.iloc[1]["error"].startswith("AreaReadError: Node 'automation-prod', area codeenvs")
     # One nodes row per listed node, the unreachable one included
-    nodes = dss.datasets["codeenv_nodes"]
+    nodes = dss.datasets["inventory_nodes"]
     assert [tuple(row) for row in nodes[["node", "default_python_env"]].itertuples(index=False)] == [
         ("design-test", "cdp-std-py310-2026q4"),
         ("automation-test", "cdp-std-py310-2026q4"),

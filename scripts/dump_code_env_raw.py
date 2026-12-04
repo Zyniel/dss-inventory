@@ -31,7 +31,7 @@ import dataikuapi
 # The project is not installed as a package: make src/ importable when run as a script
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import dss_inventory as cei
+import dss_inventory as inv
 from dss_inventory.codeenvs import list_code_env_summaries
 
 
@@ -81,7 +81,7 @@ def main() -> int:
 
     try:
         summaries = list_code_env_summaries(client, [arguments.lang], node_label=arguments.node_label)
-    except cei.NodeReadError as error:
+    except inv.AreaReadError as error:
         print(f"{error} ({dss_url})", file=sys.stderr)
         return 1
     print(write_json(output_dir / f"{arguments.lang}__code_envs.json", summaries))

@@ -52,7 +52,7 @@ KIND_UNPARSED: Final = "unparsed"
 # Final keeps each KIND_* value's literal type, so mypy checks the constants against this alias.
 LineKind = Literal["requirement", "url", "editable", "option", "unparsed"]
 
-# Install source of a package (install_source column of packages), set by parse_installed_line:
+# Install source of a package (install_source column of codeenv_packages), set by parse_installed_line:
 #   pypi      'name==version': installed from a package index
 #   local     'name @ file:///...': installed from a local file
 #   url       'name @ https://...': installed from a URL

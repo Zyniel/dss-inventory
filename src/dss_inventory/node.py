@@ -1,16 +1,35 @@
-"""The node's own row: its default Python env, read from the general settings (admin rights needed)."""
+"""The node area: the node's own row in inventory_nodes, with its default Python env (admin rights needed)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Protocol
 
-from dss_inventory.inventory import InventoryRows, describe_error, error_row, node_row
+import pandas as pd
+
+from dss_inventory.inventory import (
+    ERRORS_TABLE,
+    NODES_TABLE,
+    Inventory,
+    Row,
+    Settings,
+    Table,
+    describe_error,
+    error_row,
+)
 
 # default_python_env of a node with no default set: its projects get the built-in env, not a code env.
 BUILTIN_ENV = "BUILTIN"
 
 
-def read_default_python_env(client: Any) -> str:
+class NodeClient(Protocol):
+    """The calls the node area makes on a DSS client."""
+
+    def get_general_settings(self) -> Settings:
+        """The node's general settings (admin rights needed)."""
+        ...
+
+
+def read_default_python_env(client: NodeClient) -> str:
     """The node default env for Python: a code env name, or BUILTIN_ENV when the node sets none.
 
     Reads the node's general settings, which needs an API key with admin rights. Raises whatever the DSS client
@@ -26,18 +45,30 @@ def read_default_python_env(client: Any) -> str:
     return env_name
 
 
-def read_node_rows(client: Any, node_label: str) -> InventoryRows:
-    """The node's own rows: its nodes row, plus one node-level error row when its default env cannot be read.
+class Node:
+    """The node area: one row per node in inventory_nodes."""
 
-    An unreadable node default env (no admin rights, unexpected settings) leaves default_python_env empty.
-    """
-    rows = InventoryRows()
-    try:
-        default_python_env = read_default_python_env(client)
-    except Exception as error:  # noqa: BLE001 - an unreadable node default env is an error row (ADR 0001)
-        message = "Cannot read the node default env (general settings, admin rights needed): " + describe_error(error)
-        rows.nodes.append(node_row(node_label, None))
-        rows.errors.append(error_row(node_label, None, None, message))
-        return rows
-    rows.nodes.append(node_row(node_label, default_python_env))
-    return rows
+    name = "node"
+    tables: tuple[Table, ...] = (NODES_TABLE,)
+
+    def read(self, client: NodeClient, node_label: str) -> Inventory:
+        """The node's row in inventory_nodes.
+
+        An unreadable node default env (no admin rights, unexpected settings) leaves default_python_env empty and adds
+        an error row.
+        """
+        errors: list[Row] = []
+        default_python_env = None
+        try:
+            default_python_env = read_default_python_env(client)
+        except Exception as error:  # noqa: BLE001 - an unreadable node default env is an error row (ADR 0001)
+            message = "Cannot read the node default env (general settings, admin rights needed): " + describe_error(
+                error
+            )
+            errors.append(error_row(node_label, self.name, None, message))
+        node_row = {"node": node_label, "default_python_env": default_python_env}
+        return Inventory.from_rows({NODES_TABLE: [node_row], ERRORS_TABLE: errors}, [self])
+
+    def views(self, inventory: Inventory) -> dict[str, pd.DataFrame]:
+        """The node area adds no view to a report."""
+        return {}

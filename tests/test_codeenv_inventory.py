@@ -1,6 +1,6 @@
 """Unit tests for dss_inventory, with a fake DSS client (no DSS needed).
 
-Run with `uv run pytest`. Fakes live in tests/fakes.py, the `frames` fixture in tests/conftest.py.
+Run with `uv run pytest`. Fakes live in tests/fakes.py, the `inventory` fixture in tests/conftest.py.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
-import dss_inventory as cei
-from dss_inventory import outputs
+import dss_inventory as inv
+from dss_inventory import codeenvs, outputs
 from dss_inventory.codeenvs import requirements
 from fakes import FakeClient, FakeFolder
 
@@ -64,7 +64,7 @@ def probe_packages(
     if conda_spec is not None:
         raw["specCondaEnvironment"] = conda_spec
     client.envs[("PYTHON", "probe")] = raw
-    return cei.get_code_env_frames(client, "probe").packages
+    return codeenvs.read_one(client, "probe")["codeenv_packages"]
 
 
 def probe_row(package: str, **lists: Any) -> dict[str, Any]:
@@ -78,7 +78,7 @@ def probe_row(package: str, **lists: Any) -> dict[str, Any]:
 def test_tab_before_inline_comment() -> None:
     row = probe_row("pandas", spec="pandas==2.2.3\t# core", installed="pandas==2.2.3")
     assert row["requested_spec"] == "pandas==2.2.3"
-    assert row["status"] == cei.STATUS_OK
+    assert row["status"] == codeenvs.STATUS_OK
 
 
 @pytest.mark.parametrize(
@@ -91,7 +91,7 @@ def test_tab_before_inline_comment() -> None:
 def test_requested_archive_url_matches_by_file_name(url: str) -> None:
     row = probe_row("my-pkg", spec=url, installed=f"my-pkg @ {url}")
     assert row["is_requested"]
-    assert row["status"] == cei.STATUS_UNCHECKED
+    assert row["status"] == codeenvs.STATUS_UNCHECKED
 
 
 WHEEL_URL = "https://files.example/wheels/my_pkg-1.0-py3-none-any.whl"
@@ -100,8 +100,8 @@ WHEEL_URL = "https://files.example/wheels/my_pkg-1.0-py3-none-any.whl"
 @pytest.mark.parametrize(
     ("marker", "installed", "status"),
     [
-        ("python_version >= '3.8'", f"my-pkg @ {WHEEL_URL}", cei.STATUS_UNCHECKED),
-        ("sys_platform == 'win32'", "pandas==2.2.3", cei.STATUS_NOT_APPLICABLE),
+        ("python_version >= '3.8'", f"my-pkg @ {WHEEL_URL}", codeenvs.STATUS_UNCHECKED),
+        ("sys_platform == 'win32'", "pandas==2.2.3", codeenvs.STATUS_NOT_APPLICABLE),
     ],
 )
 def test_requested_url_keeps_its_marker(marker: str, installed: str, status: str) -> None:
@@ -117,10 +117,10 @@ BEFORE_PY311 = "tomli==2.0.1 ; python_version < '3.11'"
 @pytest.mark.parametrize(
     ("package", "spec", "installed", "interpreter", "status"),
     [
-        ("pywin32", WINDOWS_ONLY, "pandas==2.2.3", "PYTHON310", cei.STATUS_NOT_APPLICABLE),  # DSS nodes run Linux
-        ("tomli", BEFORE_PY311, "tomli==2.0.1", "PYTHON310", cei.STATUS_OK),
-        ("tomli", BEFORE_PY311, "pandas==2.2.3", "PYTHON311", cei.STATUS_NOT_APPLICABLE),
-        ("tomli", BEFORE_PY311, "pandas==2.2.3", "CUSTOM", cei.STATUS_UNCHECKED),  # env Python unknown
+        ("pywin32", WINDOWS_ONLY, "pandas==2.2.3", "PYTHON310", codeenvs.STATUS_NOT_APPLICABLE),  # DSS nodes run Linux
+        ("tomli", BEFORE_PY311, "tomli==2.0.1", "PYTHON310", codeenvs.STATUS_OK),
+        ("tomli", BEFORE_PY311, "pandas==2.2.3", "PYTHON311", codeenvs.STATUS_NOT_APPLICABLE),
+        ("tomli", BEFORE_PY311, "pandas==2.2.3", "CUSTOM", codeenvs.STATUS_UNCHECKED),  # env Python unknown
     ],
 )
 def test_markers_are_evaluated_for_the_env_python(
@@ -135,10 +135,10 @@ NUMPY_BY_PYTHON = "numpy==1.26.4 ; python_version >= '3.10'\nnumpy==1.24.4 ; pyt
 @pytest.mark.parametrize(
     ("spec", "installed", "status"),
     [
-        (NUMPY_BY_PYTHON, "numpy==1.26.4", cei.STATUS_UNCHECKED),  # the 1.24.4 line may not apply
-        (NUMPY_BY_PYTHON, "numpy==1.25.0", cei.STATUS_UNCHECKED),
-        ("numpy==1.26.4\n" + NUMPY_BY_PYTHON, "numpy==1.25.0", cei.STATUS_OUT_OF_SPEC),  # the plain line applies
-        ("numpy==1.26.4\n" + NUMPY_BY_PYTHON, "pandas==2.2.3", cei.STATUS_NOT_INSTALLED),
+        (NUMPY_BY_PYTHON, "numpy==1.26.4", codeenvs.STATUS_UNCHECKED),  # the 1.24.4 line may not apply
+        (NUMPY_BY_PYTHON, "numpy==1.25.0", codeenvs.STATUS_UNCHECKED),
+        ("numpy==1.26.4\n" + NUMPY_BY_PYTHON, "numpy==1.25.0", codeenvs.STATUS_OUT_OF_SPEC),  # the plain line applies
+        ("numpy==1.26.4\n" + NUMPY_BY_PYTHON, "pandas==2.2.3", codeenvs.STATUS_NOT_INSTALLED),
     ],
 )
 def test_a_marker_that_cannot_be_evaluated_proves_nothing(spec: str, installed: str, status: str) -> None:
@@ -158,12 +158,12 @@ def test_a_marker_that_cannot_be_evaluated_proves_nothing(spec: str, installed: 
 def test_markers_on_the_node_machine_are_not_guessed(marker: str) -> None:
     # DSS records neither the node's hardware nor its full Python version: never use the workstation's values
     row = probe_row("foo", spec=f"foo==1.0 ; {marker}", installed="pandas==2.2.3")
-    assert row["status"] == cei.STATUS_UNCHECKED
+    assert row["status"] == codeenvs.STATUS_UNCHECKED
 
 
 def test_requested_issues_leave_out_markers_that_do_not_apply() -> None:
     packages = probe_packages(spec=f"{WINDOWS_ONLY}\nmissing-lib==1.0", installed="pandas==2.2.3")
-    assert list(cei.requested_issues(packages)["package"]) == ["missing-lib"]
+    assert list(codeenvs.requested_issues(packages)["package"]) == ["missing-lib"]
 
 
 def hide_packaging(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -175,13 +175,13 @@ def hide_packaging(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("spec", "installed", "status"),
     [
-        ("foo==1.0", "foo==1.0.0", cei.STATUS_OK),  # same release, written differently
-        ("foo==1.0", "foo==1.0.1", cei.STATUS_OUT_OF_SPEC),
-        ("foo>=1.0", "foo==1.0.1", cei.STATUS_UNCHECKED),  # ranges need packaging
-        ("foo==1.0 ; sys_platform == 'win32'", "bar==1.0", cei.STATUS_UNCHECKED),  # markers need packaging
-        ("foo==1.0.*", "foo==1.0.5", cei.STATUS_OK),  # prefix match (what a conda 'foo=1.0' becomes)
-        ("foo==1.0.*", "foo==1.1", cei.STATUS_OUT_OF_SPEC),
-        ("foo==1.0.*", "foo==1", cei.STATUS_OK),  # 1 is 1.0
+        ("foo==1.0", "foo==1.0.0", codeenvs.STATUS_OK),  # same release, written differently
+        ("foo==1.0", "foo==1.0.1", codeenvs.STATUS_OUT_OF_SPEC),
+        ("foo>=1.0", "foo==1.0.1", codeenvs.STATUS_UNCHECKED),  # ranges need packaging
+        ("foo==1.0 ; sys_platform == 'win32'", "bar==1.0", codeenvs.STATUS_UNCHECKED),  # markers need packaging
+        ("foo==1.0.*", "foo==1.0.5", codeenvs.STATUS_OK),  # prefix match (what a conda 'foo=1.0' becomes)
+        ("foo==1.0.*", "foo==1.1", codeenvs.STATUS_OUT_OF_SPEC),
+        ("foo==1.0.*", "foo==1", codeenvs.STATUS_OK),  # 1 is 1.0
     ],
 )
 def test_without_packaging_pins_compare_releases(
@@ -194,17 +194,17 @@ def test_without_packaging_pins_compare_releases(
 def test_without_packaging_conda_pin_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     hide_packaging(monkeypatch)
     row = probe_row("numpy", conda_spec="numpy=1.26.4", installed="numpy==1.26.4")
-    assert row["status"] == cei.STATUS_OK
+    assert row["status"] == codeenvs.STATUS_OK
 
 
 @pytest.mark.parametrize(
     ("conda_line", "status"),
     [
-        ("numpy=1.26", cei.STATUS_OK),  # single '=' in conda: any 1.26.x
-        ("numpy=1.26.4", cei.STATUS_OK),
-        ("numpy=1.25", cei.STATUS_OUT_OF_SPEC),
-        ("conda-forge::numpy=1.26.4", cei.STATUS_OK),  # channel prefix
-        ("numpy=1.26.4=py310h5f9d8c6_0", cei.STATUS_OK),  # name=version=build
+        ("numpy=1.26", codeenvs.STATUS_OK),  # single '=' in conda: any 1.26.x
+        ("numpy=1.26.4", codeenvs.STATUS_OK),
+        ("numpy=1.25", codeenvs.STATUS_OUT_OF_SPEC),
+        ("conda-forge::numpy=1.26.4", codeenvs.STATUS_OK),  # channel prefix
+        ("numpy=1.26.4=py310h5f9d8c6_0", codeenvs.STATUS_OK),  # name=version=build
     ],
 )
 def test_conda_spec_semantics(conda_line: str, status: str) -> None:
@@ -274,42 +274,42 @@ def test_version_sort_key_handles_missing_values() -> None:
 # --- single code env -------------------------------------------------------
 
 
-def test_single_code_env_frames() -> None:
-    frames = cei.get_code_env_frames(FakeClient(), "cdp-std-py310-2026q4", node_label="design-test")
-    assert set(frames.packages["env_name"]) == {"cdp-std-py310-2026q4"}
-    assert len(frames.packages) == 6
-    assert len(frames.configs) == 1
-    assert list(frames.permissions["grantee_type"]) == ["owner", "everyone", "group"]
-    assert frames.errors.empty
-    assert frames.configs.iloc[0]["deployment_mode"] == "DESIGN_MANAGED"
+def test_single_code_env() -> None:
+    inventory = codeenvs.read_one(FakeClient(), "cdp-std-py310-2026q4", node_label="design-test")
+    assert set(inventory["codeenv_packages"]["env_name"]) == {"cdp-std-py310-2026q4"}
+    assert len(inventory["codeenv_packages"]) == 6
+    assert len(inventory["codeenv_configs"]) == 1
+    assert list(inventory["codeenv_permissions"]["grantee_type"]) == ["owner", "everyone", "group"]
+    assert inventory["inventory_errors"].empty
+    assert inventory["codeenv_configs"].iloc[0]["deployment_mode"] == "DESIGN_MANAGED"
 
 
 def test_single_code_env_default_node_label() -> None:
-    frames = cei.get_code_env_frames(FakeClient(), "auto_single")
-    assert set(frames.packages["node"]) == {cei.DEFAULT_NODE_LABEL}
-    assert list(frames.configs["version_id"]) == ["20261127"]
+    inventory = codeenvs.read_one(FakeClient(), "auto_single")
+    assert set(inventory["codeenv_packages"]["node"]) == {"local"}
+    assert list(inventory["codeenv_configs"]["version_id"]) == ["20261127"]
 
 
 def test_single_code_env_raises_read_error_with_context() -> None:
-    with pytest.raises(cei.CodeEnvReadError, match=r"design-test.*PYTHON.*forbidden_env") as caught:
-        cei.get_code_env_frames(FakeClient(), "forbidden_env", node_label="design-test")
-    assert isinstance(caught.value, cei.CodeEnvInventoryError)
+    with pytest.raises(inv.CodeEnvReadError, match=r"design-test.*PYTHON.*forbidden_env") as caught:
+        codeenvs.read_one(FakeClient(), "forbidden_env", node_label="design-test")
+    assert isinstance(caught.value, inv.InventoryError)
     assert isinstance(caught.value.__cause__, PermissionError)
 
 
 def test_single_code_env_raises_read_error_on_unexpected_shape() -> None:
     client = FakeClient()
     client.envs[("PYTHON", "odd_env")] = {"specPackageList": ["tqdm"]}
-    with pytest.raises(cei.CodeEnvReadError, match="odd_env") as caught:
-        cei.get_code_env_frames(client, "odd_env")
+    with pytest.raises(inv.CodeEnvReadError, match="odd_env") as caught:
+        codeenvs.read_one(client, "odd_env")
     assert isinstance(caught.value.__cause__, AttributeError)
 
 
 # --- all code envs ---------------------------------------------------------
 
 
-def test_one_config_row_per_env_or_version(frames: cei.CodeEnvFrames) -> None:
-    keys = sorted(records(frames.configs, ["env_name", "version_id"]))
+def test_one_config_row_per_env_or_version(inventory: inv.Inventory) -> None:
+    keys = sorted(records(inventory["codeenv_configs"], ["env_name", "version_id"]))
     assert keys == [
         ("auto_single", "20261127"),
         ("auto_versioned", "v1"),
@@ -321,38 +321,58 @@ def test_one_config_row_per_env_or_version(frames: cei.CodeEnvFrames) -> None:
     ]
 
 
-def test_columns_follow_dataset_definitions(frames: cei.CodeEnvFrames) -> None:
-    for table_name, frame in frames.as_dict().items():
-        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+def assert_tables_keep_their_columns(inventory: inv.Inventory) -> None:
+    """Every table of the inventory has exactly the columns of its Table, in order."""
+    for table in inventory.tables:
+        assert list(inventory[table.name].columns) == list(table.columns), table.name
+
+
+def test_tables_of_a_node(inventory: inv.Inventory) -> None:
+    assert inventory.table_names == [
+        "inventory_nodes",
+        "codeenv_packages",
+        "codeenv_configs",
+        "codeenv_permissions",
+        "inventory_errors",
+    ]
+    assert [area.name for area in inventory.areas] == ["node", "codeenvs"]
+    assert_tables_keep_their_columns(inventory)
+
+
+def test_unknown_table_is_rejected(inventory: inv.Inventory) -> None:
+    with pytest.raises(inv.UnknownTableError, match="codeenv_matrix") as caught:
+        inventory["codeenv_matrix"]
+    assert isinstance(caught.value, ValueError)
 
 
 def test_raw_desc_is_an_extra_last_column() -> None:
-    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", include_raw_desc=True)
-    assert list(frames.configs.columns) == [*cei.CONFIG_COLUMNS, "raw_desc_json"]
+    inventory = inv.CodeEnvs(include_raw_desc=True).read(FakeClient(), "design-test")
+    assert list(inventory["codeenv_configs"].columns) == [*codeenvs.CONFIGS_TABLE.columns, "raw_desc_json"]
 
 
-def test_r_envs_excluded_by_default(frames: cei.CodeEnvFrames) -> None:
-    assert set(frames.configs["env_lang"]) == {"PYTHON"}
+def test_r_envs_excluded_by_default(inventory: inv.Inventory) -> None:
+    assert set(inventory["codeenv_configs"]["env_lang"]) == {"PYTHON"}
 
 
 def test_r_envs_included_on_request() -> None:
-    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", languages=["PYTHON", "R"])
-    assert one_row(frames.packages, "r_env", "dplyr")["installed_version"] == "1.1.4"
+    inventory = inv.CodeEnvs(languages=["PYTHON", "R"]).read(FakeClient(), "design-test")
+    assert one_row(inventory["codeenv_packages"], "r_env", "dplyr")["installed_version"] == "1.1.4"
 
 
 def test_name_pattern_filter() -> None:
-    frames = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_")
-    assert set(frames.configs["env_name"]) == {"auto_single", "auto_versioned"}
+    inventory = inv.CodeEnvs(name_pattern="^auto_").read(FakeClient(), "design-test")
+    assert set(inventory["codeenv_configs"]["env_name"]) == {"auto_single", "auto_versioned"}
 
 
-def test_errors_do_not_stop_the_run(frames: cei.CodeEnvFrames) -> None:
-    assert list(frames.errors["env_name"]) == ["forbidden_env"]
-    assert "403" in frames.errors.iloc[0]["error"]
+def test_errors_do_not_stop_the_run(inventory: inv.Inventory) -> None:
+    errors = inventory["inventory_errors"]
+    assert records(errors, ["node", "area", "object"]) == [("design-test", "codeenvs", "PYTHON/forbidden_env")]
+    assert "403" in inventory["inventory_errors"].iloc[0]["error"]
 
 
 def test_progress_goes_to_the_logger(caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> None:
     with caplog.at_level(logging.INFO, logger="dss_inventory"):
-        cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^auto_")
+        inv.CodeEnvs(name_pattern="^auto_").read(FakeClient(), "design-test")
     assert [record.getMessage() for record in caplog.records] == [
         "[1/2] PYTHON auto_versioned",
         "[2/2] PYTHON auto_single",
@@ -361,18 +381,18 @@ def test_progress_goes_to_the_logger(caplog: pytest.LogCaptureFixture, capsys: p
     assert capsys.readouterr().out == ""
 
 
-def test_unreadable_node_raises_node_read_error() -> None:
+def test_unlisted_code_envs_raise_area_read_error() -> None:
     client = FakeClient()
     client.list_error = ConnectionError("Max retries exceeded")
-    with pytest.raises(cei.NodeReadError, match="automation-prod") as caught:
-        cei.get_all_code_env_frames(client, "automation-prod")
-    assert isinstance(caught.value, cei.CodeEnvInventoryError)
+    with pytest.raises(inv.AreaReadError, match=r"automation-prod.*codeenvs.*Max retries") as caught:
+        inv.read_node(client, "automation-prod", [inv.Node(), inv.CodeEnvs()])
+    assert isinstance(caught.value, inv.InventoryError)
     assert isinstance(caught.value.__cause__, ConnectionError)
 
 
-def test_invalid_name_pattern_is_not_a_node_error() -> None:
+def test_invalid_name_pattern_fails_before_any_read() -> None:
     with pytest.raises(re.error):
-        cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="auto_(")
+        inv.CodeEnvs(name_pattern="auto_(")
 
 
 UNEXPECTED_SHAPES = {
@@ -397,18 +417,19 @@ UNEXPECTED_SHAPES = {
 def test_unparseable_env_becomes_one_error_row(shape: str, error_type: str) -> None:
     client = FakeClient()
     client.envs[("PYTHON", "odd_env")] = UNEXPECTED_SHAPES[shape]
-    frames = cei.get_all_code_env_frames(client, "design-test")
+    inventory = inv.CodeEnvs().read(client, "design-test")
 
-    odd_errors = frames.errors[frames.errors["env_name"] == "odd_env"]
+    errors = inventory["inventory_errors"]
+    odd_errors = errors[errors["object"] == "PYTHON/odd_env"]
     assert len(odd_errors) == 1
     assert odd_errors.iloc[0]["error"].startswith(error_type)
-    for table in (frames.packages, frames.configs, frames.permissions):
+    for table in (inventory["codeenv_packages"], inventory["codeenv_configs"], inventory["codeenv_permissions"]):
         assert "odd_env" not in set(table["env_name"])
-    assert "legacy_py39" in set(frames.configs["env_name"])
+    assert "legacy_py39" in set(inventory["codeenv_configs"]["env_name"])
 
 
-def test_config_row_content(frames: cei.CodeEnvFrames) -> None:
-    config = frames.configs.set_index("env_name").loc["cdp-std-py310-2026q4"]
+def test_config_row_content(inventory: inv.Inventory) -> None:
+    config = inventory["codeenv_configs"].set_index("env_name").loc["cdp-std-py310-2026q4"]
     assert config["python_interpreter"] == "PYTHON310"
     assert config["core_packages_set"] == "PANDAS22"
     assert config["env_owner"] == "svc_cdp_platform"
@@ -418,7 +439,7 @@ def test_config_row_content(frames: cei.CodeEnvFrames) -> None:
     assert config["requested_count"] == 3
     assert config["installed_count"] == 6
 
-    legacy = frames.configs.set_index("env_name").loc["legacy_py39"]
+    legacy = inventory["codeenv_configs"].set_index("env_name").loc["legacy_py39"]
     assert legacy["requested_options"] == "--extra-index-url https://nexus.example/simple"
     assert legacy["requested_count"] == 6
     assert not legacy["usable_by_all"]
@@ -427,103 +448,107 @@ def test_config_row_content(frames: cei.CodeEnvFrames) -> None:
 # --- packages DataFrame ----------------------------------------------------
 
 
-def test_packages_join_requested_and_installed(frames: cei.CodeEnvFrames) -> None:
-    xlsxwriter = one_row(frames.packages, "cdp-std-py310-2026q4", "xlsxwriter")
+def test_packages_join_requested_and_installed(inventory: inv.Inventory) -> None:
+    xlsxwriter = one_row(inventory["codeenv_packages"], "cdp-std-py310-2026q4", "xlsxwriter")
     assert xlsxwriter["requested_spec"] == "XlsxWriter==3.3.4"
     assert xlsxwriter["installed_version"] == "3.3.4"
-    assert xlsxwriter["status"] == cei.STATUS_OK
+    assert xlsxwriter["status"] == codeenvs.STATUS_OK
 
-    pandas_row = one_row(frames.packages, "cdp-std-py310-2026q4", "pandas")
+    pandas_row = one_row(inventory["codeenv_packages"], "cdp-std-py310-2026q4", "pandas")
     assert not pandas_row["is_requested"]
     assert pandas_row["installed_version"] == "2.2.3"
-    assert pandas_row["status"] == cei.STATUS_NOT_REQUESTED
+    assert pandas_row["status"] == codeenvs.STATUS_NOT_REQUESTED
 
 
-def test_one_row_per_env_and_package(frames: cei.CodeEnvFrames) -> None:
-    keys = frames.packages[["node", "env_name", "version_id", "package"]]
+def test_one_row_per_env_and_package(inventory: inv.Inventory) -> None:
+    keys = inventory["codeenv_packages"][["node", "env_name", "version_id", "package"]]
     assert not keys.duplicated().any()
 
 
 @pytest.mark.parametrize(
     ("package", "status", "installed"),
     [
-        ("pandas", cei.STATUS_OK, "1.3.5"),
-        ("openpyxl", cei.STATUS_OK, "3.0.10"),
-        ("requests", cei.STATUS_OUT_OF_SPEC, "2.28.0"),
-        ("scikit-learn", cei.STATUS_OK, "1.3.2"),
-        ("mylib", cei.STATUS_UNCHECKED, None),
-        ("missing-lib", cei.STATUS_NOT_INSTALLED, None),
-        ("dataiku-internal", cei.STATUS_NOT_REQUESTED, None),
+        ("pandas", codeenvs.STATUS_OK, "1.3.5"),
+        ("openpyxl", codeenvs.STATUS_OK, "3.0.10"),
+        ("requests", codeenvs.STATUS_OUT_OF_SPEC, "2.28.0"),
+        ("scikit-learn", codeenvs.STATUS_OK, "1.3.2"),
+        ("mylib", codeenvs.STATUS_UNCHECKED, None),
+        ("missing-lib", codeenvs.STATUS_NOT_INSTALLED, None),
+        ("dataiku-internal", codeenvs.STATUS_NOT_REQUESTED, None),
     ],
 )
-def test_legacy_statuses(frames: cei.CodeEnvFrames, package: str, status: str, installed: str | None) -> None:
-    row = one_row(frames.packages, "legacy_py39", package)
+def test_legacy_statuses(inventory: inv.Inventory, package: str, status: str, installed: str | None) -> None:
+    row = one_row(inventory["codeenv_packages"], "legacy_py39", package)
     assert row["status"] == status
     assert row["installed_version"] == installed
 
 
-def test_never_built_env(frames: cei.CodeEnvFrames) -> None:
-    assert one_row(frames.packages, "never_built", "rapidfuzz")["status"] == cei.STATUS_NO_INSTALLED_LIST
+def test_never_built_env(inventory: inv.Inventory) -> None:
+    assert (
+        one_row(inventory["codeenv_packages"], "never_built", "rapidfuzz")["status"]
+        == codeenvs.STATUS_NO_INSTALLED_LIST
+    )
 
 
-def test_automation_versions_are_separate(frames: cei.CodeEnvFrames) -> None:
-    v1 = one_row(frames.packages, "auto_versioned", "holidays", "v1")
-    v2 = one_row(frames.packages, "auto_versioned", "holidays", "v2")
+def test_automation_versions_are_separate(inventory: inv.Inventory) -> None:
+    v1 = one_row(inventory["codeenv_packages"], "auto_versioned", "holidays", "v1")
+    v2 = one_row(inventory["codeenv_packages"], "auto_versioned", "holidays", "v2")
     assert (v1["installed_version"], v1["python_interpreter"]) == ("0.50", "PYTHON39")
     assert (v2["installed_version"], v2["python_interpreter"]) == ("0.83", "PYTHON310")
-    assert one_row(frames.packages, "auto_single", "tqdm", "20261127")["status"] == cei.STATUS_OK
-    assert one_row(frames.packages, "plugin_geo_managed", "shapely")["status"] == cei.STATUS_OK
+    assert one_row(inventory["codeenv_packages"], "auto_single", "tqdm", "20261127")["status"] == codeenvs.STATUS_OK
+    assert one_row(inventory["codeenv_packages"], "plugin_geo_managed", "shapely")["status"] == codeenvs.STATUS_OK
 
 
 # --- permissions DataFrame -------------------------------------------------
 
 
-def grants(frames: cei.CodeEnvFrames, env_name: str) -> list[tuple[Any, ...]]:
-    selected = frames.permissions[frames.permissions["env_name"] == env_name]
+def grants(inventory: inv.Inventory, env_name: str) -> list[tuple[Any, ...]]:
+    selected = inventory["codeenv_permissions"][inventory["codeenv_permissions"]["env_name"] == env_name]
     return records(selected, ["grantee_type", "grantee", "can_use", "can_update", "can_manage_users"])
 
 
-def test_permissions_owner_everyone_and_groups(frames: cei.CodeEnvFrames) -> None:
-    assert grants(frames, "cdp-std-py310-2026q4") == [
-        (cei.GRANTEE_OWNER, "svc_cdp_platform", True, True, True),
-        (cei.GRANTEE_EVERYONE, "*", True, False, False),
-        (cei.GRANTEE_GROUP, "cdp_admins", True, True, True),
+def test_permissions_owner_everyone_and_groups(inventory: inv.Inventory) -> None:
+    assert grants(inventory, "cdp-std-py310-2026q4") == [
+        (codeenvs.GRANTEE_OWNER, "svc_cdp_platform", True, True, True),
+        (codeenvs.GRANTEE_EVERYONE, "*", True, False, False),
+        (codeenvs.GRANTEE_GROUP, "cdp_admins", True, True, True),
     ]
 
 
-def test_permissions_user_grant_and_private_env(frames: cei.CodeEnvFrames) -> None:
-    assert grants(frames, "legacy_py39") == [
-        (cei.GRANTEE_OWNER, "jdupont", True, True, True),
-        (cei.GRANTEE_GROUP, "fleet_risk_team", True, False, False),
-        (cei.GRANTEE_USER, "mmartin", True, True, False),
+def test_permissions_user_grant_and_private_env(inventory: inv.Inventory) -> None:
+    assert grants(inventory, "legacy_py39") == [
+        (codeenvs.GRANTEE_OWNER, "jdupont", True, True, True),
+        (codeenvs.GRANTEE_GROUP, "fleet_risk_team", True, False, False),
+        (codeenvs.GRANTEE_USER, "mmartin", True, True, False),
     ]
-    legacy = frames.permissions[frames.permissions["env_name"] == "legacy_py39"]
+    legacy = inventory["codeenv_permissions"][inventory["codeenv_permissions"]["env_name"] == "legacy_py39"]
     assert set(legacy["env_owner"]) == {"jdupont"}
     assert not legacy["usable_by_all"].any()
 
 
-def test_permissions_one_set_per_automation_env(frames: cei.CodeEnvFrames) -> None:
-    assert grants(frames, "auto_versioned") == [(cei.GRANTEE_OWNER, "admin", True, True, True)]
+def test_permissions_one_set_per_automation_env(inventory: inv.Inventory) -> None:
+    assert grants(inventory, "auto_versioned") == [(codeenvs.GRANTEE_OWNER, "admin", True, True, True)]
 
 
-def test_permissions_env_without_grants_has_no_rows(frames: cei.CodeEnvFrames) -> None:
-    assert grants(frames, "plugin_geo_managed") == []
-    assert "forbidden_env" not in set(frames.permissions["env_name"])
+def test_permissions_env_without_grants_has_no_rows(inventory: inv.Inventory) -> None:
+    assert grants(inventory, "plugin_geo_managed") == []
+    assert "forbidden_env" not in set(inventory["codeenv_permissions"]["env_name"])
 
 
-# --- nodes DataFrame -------------------------------------------------------
+# --- node area: inventory_nodes --------------------------------------------
 
 STD_ENV = "cdp-std-py310-2026q4"  # the node default env of FakeClient
 
 
-def node_level_errors(frames: cei.CodeEnvFrames) -> pd.DataFrame:
-    """Rows of the errors DataFrame about a whole node rather than one code env."""
-    return frames.errors[frames.errors["env_lang"].isna() & frames.errors["env_name"].isna()]
+def node_area_errors(inventory: inv.Inventory) -> pd.DataFrame:
+    """Rows of inventory_errors written by the node area."""
+    errors = inventory["inventory_errors"]
+    return errors[errors["area"] == "node"]
 
 
-def test_nodes_name_the_node_default_env(frames: cei.CodeEnvFrames) -> None:
-    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", STD_ENV)]
-    assert node_level_errors(frames).empty
+def test_nodes_name_the_node_default_env(inventory: inv.Inventory) -> None:
+    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", STD_ENV)]
+    assert node_area_errors(inventory).empty
 
 
 @pytest.mark.parametrize(
@@ -534,20 +559,20 @@ def test_nodes_name_the_node_default_env(frames: cei.CodeEnvFrames) -> None:
 def test_node_without_default_env_gives_the_builtin_env(general_settings: dict[str, Any]) -> None:
     client = FakeClient()
     client.general_settings = general_settings
-    frames = cei.get_all_code_env_frames(client, "design-test")
-    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", "BUILTIN")]
+    inventory = inv.Node().read(client, "design-test")
+    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", "BUILTIN")]
 
 
 def test_unreadable_node_default_env_is_an_error_row() -> None:
     client = FakeClient()
     client.general_settings_error = PermissionError("403 Forbidden: admin rights required")
-    frames = cei.get_all_code_env_frames(client, "design-test")
+    inventory = inv.read_node(client, "design-test", [inv.Node(), inv.CodeEnvs()])
 
-    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", None)]
-    errors = node_level_errors(frames)
-    assert len(errors) == 1
+    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", None)]
+    errors = node_area_errors(inventory)
+    assert records(errors, ["node", "object"]) == [("design-test", None)]
     assert re.search(r"node default env.*admin.*PermissionError: 403", errors.iloc[0]["error"])
-    assert "legacy_py39" in set(frames.configs["env_name"])  # the rest of the node is still read
+    assert "legacy_py39" in set(inventory["codeenv_configs"]["env_name"])  # the next area is still read
 
 
 @pytest.mark.parametrize(
@@ -558,69 +583,89 @@ def test_unreadable_node_default_env_is_an_error_row() -> None:
 def test_unexpected_general_settings_are_an_error_row(general_settings: dict[str, Any]) -> None:
     client = FakeClient()
     client.general_settings = general_settings
-    frames = cei.get_all_code_env_frames(client, "design-test")
-    assert records(frames.nodes, ["node", "default_python_env"]) == [("design-test", None)]
-    assert len(node_level_errors(frames)) == 1
+    inventory = inv.Node().read(client, "design-test")
+    assert records(inventory["inventory_nodes"], ["node", "default_python_env"]) == [("design-test", None)]
+    assert len(node_area_errors(inventory)) == 1
 
 
-def test_single_code_env_does_not_read_the_node_default_env() -> None:
+def test_code_env_area_does_not_read_the_node() -> None:
     client = FakeClient()
-    client.general_settings_error = AssertionError("get_code_env_frames read the general settings")
-    frames = cei.get_code_env_frames(client, "legacy_py39")
-    assert frames.nodes.empty
-    assert list(frames.nodes.columns) == ["node", "default_python_env"]
+    client.general_settings_error = AssertionError("the code env area read the general settings")
+    assert codeenvs.read_one(client, "legacy_py39").table_names == [
+        "codeenv_packages",
+        "codeenv_configs",
+        "codeenv_permissions",
+        "inventory_errors",
+    ]
+    assert "inventory_nodes" not in inv.CodeEnvs().read(client, "design-test").table_names
 
 
-# --- merging nodes and empty results --------------------------------------
+# --- merging nodes, failed areas and empty results ------------------------
+
+BOTH_AREAS = [inv.Node(), inv.CodeEnvs()]
 
 
 def test_concat_two_nodes_and_a_failed_node() -> None:
-    design = cei.get_all_code_env_frames(FakeClient(), "design")
-    automation = cei.get_all_code_env_frames(FakeClient(), "automation")
-    failed = cei.error_frames("prod", ConnectionError("node unreachable"))
-    merged = cei.CodeEnvFrames.concat([design, automation, failed])
+    design = inv.read_node(FakeClient(), "design", BOTH_AREAS)
+    automation = inv.read_node(FakeClient(), "automation", BOTH_AREAS)
+    failed_node = inv.Inventory.from_error("prod", inv.Node(), ConnectionError("node unreachable"))
+    failed_codeenvs = inv.Inventory.from_error("prod", inv.CodeEnvs(), "not read: the node failed")
+    merged = inv.Inventory.concat([design, automation, failed_node, failed_codeenvs])
 
-    assert set(merged.packages["node"]) == {"design", "automation"}
-    assert len(merged.packages) == 2 * len(design.packages)
-    prod_error = merged.errors[merged.errors["node"] == "prod"].iloc[0]
-    assert prod_error["env_name"] is None
-    assert prod_error["error"] == "ConnectionError: node unreachable"
+    assert merged.table_names == design.table_names
+    assert set(merged["codeenv_packages"]["node"]) == {"design", "automation"}
+    assert len(merged["codeenv_packages"]) == 2 * len(design["codeenv_packages"])
+    prod_errors = merged["inventory_errors"][merged["inventory_errors"]["node"] == "prod"]
+    assert records(prod_errors, ["area", "object", "error"]) == [
+        ("node", None, "ConnectionError: node unreachable"),
+        ("codeenvs", None, "not read: the node failed"),
+    ]
     # The failed node keeps its nodes row, its default env unknown
-    assert records(merged.nodes, ["node", "default_python_env"]) == [
+    assert records(merged["inventory_nodes"], ["node", "default_python_env"]) == [
         ("design", STD_ENV),
         ("automation", STD_ENV),
         ("prod", None),
     ]
-    for table_name, frame in merged.as_dict().items():
-        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+    assert_tables_keep_their_columns(merged)
+
+
+def test_from_error_keeps_the_tables_of_the_area() -> None:
+    failed = inv.Inventory.from_error("prod", inv.CodeEnvs(), ConnectionError("node unreachable"))
+    assert failed.table_names == ["codeenv_packages", "codeenv_configs", "codeenv_permissions", "inventory_errors"]
+    assert failed["codeenv_packages"].empty
+    assert_tables_keep_their_columns(failed)
 
 
 def test_empty_result_keeps_every_schema() -> None:
-    empty = cei.get_all_code_env_frames(FakeClient(), "design-test", name_pattern="^nothing$")
+    empty = inv.read_node(FakeClient(), "design-test", [inv.Node(), inv.CodeEnvs(name_pattern="^nothing$")])
+    assert_tables_keep_their_columns(empty)
     for table_name, frame in empty.as_dict().items():
-        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
-        if table_name != "nodes":
+        if table_name != "inventory_nodes":
             assert frame.empty
-    assert len(empty.nodes) == 1  # no code env matched, but the node itself was read
-    for table_name, frame in cei.CodeEnvFrames.concat([]).as_dict().items():
-        assert frame.empty
-        assert list(frame.columns) == cei.DATASET_COLUMNS[table_name]
+    assert len(empty["inventory_nodes"]) == 1  # no code env matched, but the node itself was read
+
+    nothing = inv.Inventory.concat([])
+    assert nothing.table_names == ["inventory_errors"]
+    assert nothing["inventory_errors"].empty
+    assert_tables_keep_their_columns(nothing)
 
 
 # --- views -----------------------------------------------------------------
 
+PACKAGE_COLUMNS = list(codeenvs.PACKAGES_TABLE.columns)
 
-def test_find_package(frames: cei.CodeEnvFrames) -> None:
-    found = cei.find_package(frames.packages, "Pandas")
-    assert list(found.columns) == cei.PACKAGE_COLUMNS
+
+def test_find_package(inventory: inv.Inventory) -> None:
+    found = codeenvs.find_package(inventory["codeenv_packages"], "Pandas")
+    assert list(found.columns) == PACKAGE_COLUMNS
     assert records(found, ["env_name", "installed_version"]) == [
         ("cdp-std-py310-2026q4", "2.2.3"),
         ("legacy_py39", "1.3.5"),
     ]
 
 
-def test_package_matrix(frames: cei.CodeEnvFrames) -> None:
-    matrix = cei.package_matrix(frames.packages, package_names=["holidays"])
+def test_package_matrix(inventory: inv.Inventory) -> None:
+    matrix = codeenvs.package_matrix(inventory["codeenv_packages"], package_names=["holidays"])
     assert list(matrix["package"]) == ["holidays"]
     holidays_row = matrix.iloc[0]
     assert holidays_row["env_count"] == 2
@@ -629,70 +674,77 @@ def test_package_matrix(frames: cei.CodeEnvFrames) -> None:
     assert holidays_row["design-test/legacy_py39"] == ""
 
 
-def test_package_matrix_shows_source_when_no_version(frames: cei.CodeEnvFrames) -> None:
-    matrix = cei.package_matrix(frames.packages, package_names=["mylib"]).iloc[0]
+def test_package_matrix_shows_source_when_no_version(inventory: inv.Inventory) -> None:
+    matrix = codeenvs.package_matrix(inventory["codeenv_packages"], package_names=["mylib"]).iloc[0]
     assert matrix["design-test/legacy_py39"] == "<editable>"
 
 
-def test_version_spread(frames: cei.CodeEnvFrames) -> None:
-    spread = cei.version_spread(frames.packages).set_index("package")
+def test_version_spread(inventory: inv.Inventory) -> None:
+    spread = codeenvs.version_spread(inventory["codeenv_packages"]).set_index("package")
     assert spread.loc["pandas", "versions"] == "2.2.3 (1) | 1.3.5 (1)"
     assert "python-dateutil" not in spread.index  # same version everywhere
 
 
-def test_requested_issues(frames: cei.CodeEnvFrames) -> None:
-    issues = cei.requested_issues(frames.packages)
+def test_requested_issues(inventory: inv.Inventory) -> None:
+    issues = codeenvs.requested_issues(inventory["codeenv_packages"])
     assert sorted(records(issues, ["env_name", "package", "status"])) == [
-        ("legacy_py39", "missing-lib", cei.STATUS_NOT_INSTALLED),
-        ("legacy_py39", "mylib", cei.STATUS_UNCHECKED),
-        ("legacy_py39", "requests", cei.STATUS_OUT_OF_SPEC),
-        ("never_built", "rapidfuzz", cei.STATUS_NO_INSTALLED_LIST),
+        ("legacy_py39", "missing-lib", codeenvs.STATUS_NOT_INSTALLED),
+        ("legacy_py39", "mylib", codeenvs.STATUS_UNCHECKED),
+        ("legacy_py39", "requests", codeenvs.STATUS_OUT_OF_SPEC),
+        ("never_built", "rapidfuzz", codeenvs.STATUS_NO_INSTALLED_LIST),
     ]
 
 
 def test_views_on_empty_packages() -> None:
-    empty = cei.CodeEnvFrames().packages
-    assert cei.package_matrix(empty).empty
-    assert cei.version_spread(empty).empty
-    assert cei.requested_issues(empty).empty
-    assert cei.find_package(empty, "pandas").empty
+    empty = codeenvs.PACKAGES_TABLE.frame([])
+    assert codeenvs.package_matrix(empty).empty
+    assert codeenvs.version_spread(empty).empty
+    assert codeenvs.requested_issues(empty).empty
+    assert codeenvs.find_package(empty, "pandas").empty
+
+
+def test_views_of_the_code_env_area(inventory: inv.Inventory) -> None:
+    views = inv.CodeEnvs().views(inventory)
+    assert list(views) == ["codeenv_matrix", "codeenv_version_spread", "codeenv_requested_issues"]
+    assert inv.Node().views(inventory) == {}
 
 
 # --- outputs ---------------------------------------------------------------
 
-ALL_TABLES = ["configs", "errors", "matrix", "nodes", "packages", "permissions", "requested_issues", "version_spread"]
+DATASET_TABLES = ["codeenv_configs", "codeenv_packages", "codeenv_permissions", "inventory_errors", "inventory_nodes"]
+VIEWS = ["codeenv_matrix", "codeenv_requested_issues", "codeenv_version_spread"]
+ALL_TABLES = sorted(DATASET_TABLES + VIEWS)
 
 
-def test_write_csv_files_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
-    written = cei.write_csv_files(frames, tmp_path, prefix="t")
+def empty_inventory() -> inv.Inventory:
+    """Every table of both areas, without a row."""
+    return inv.Inventory.from_rows({table: [] for table in [*inv.Node.tables, *inv.CodeEnvs.tables]}, BOTH_AREAS)
+
+
+def test_write_csv_files_to_local_folder(inventory: inv.Inventory, tmp_path: Path) -> None:
+    written = inv.write_csv_files(inventory, tmp_path, prefix="t")
     assert sorted(Path(path).name for path in written) == [f"t_{table}.csv" for table in ALL_TABLES]
     for path in written:
         assert not Path(path).read_bytes().startswith(UTF8_BOM), f"{path} starts with a BOM"
 
-    packages_csv = (tmp_path / "t_packages.csv").read_bytes()
-    assert header_line(packages_csv) == ";".join(cei.PACKAGE_COLUMNS)
-    assert len(read_csv_bytes(packages_csv)) == len(frames.packages)
+    packages_csv = (tmp_path / "t_codeenv_packages.csv").read_bytes()
+    assert header_line(packages_csv) == ";".join(PACKAGE_COLUMNS)
+    assert len(read_csv_bytes(packages_csv)) == len(inventory["codeenv_packages"])
 
 
-def test_write_csv_files_to_managed_folder_with_sub_path(frames: cei.CodeEnvFrames) -> None:
+def test_write_csv_files_to_managed_folder_with_sub_path(inventory: inv.Inventory) -> None:
     folder = FakeFolder()
-    written = cei.write_csv_files(frames, folder, sub_path="/2026-12-03/", include_views=False)
-    assert sorted(written) == [
-        "/2026-12-03/codeenv_configs.csv",
-        "/2026-12-03/codeenv_errors.csv",
-        "/2026-12-03/codeenv_nodes.csv",
-        "/2026-12-03/codeenv_packages.csv",
-        "/2026-12-03/codeenv_permissions.csv",
-    ]
+    written = inv.write_csv_files(inventory, folder, sub_path="/2026-12-03/", include_views=False)
+    assert sorted(written) == [f"/2026-12-03/{table}.csv" for table in DATASET_TABLES]
     permissions_csv = folder.files["/2026-12-03/codeenv_permissions.csv"]
-    assert header_line(permissions_csv) == ";".join(cei.PERMISSION_COLUMNS)  # no BOM by default
-    assert len(read_csv_bytes(permissions_csv)) == len(frames.permissions)
+    assert header_line(permissions_csv) == ";".join(codeenvs.PERMISSIONS_TABLE.columns)  # no BOM by default
+    assert len(read_csv_bytes(permissions_csv)) == len(inventory["codeenv_permissions"])
 
 
-def test_include_bom_starts_every_file_with_a_bom(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
+def test_include_bom_starts_every_file_with_a_bom(inventory: inv.Inventory, tmp_path: Path) -> None:
     folder = FakeFolder()
-    folder_paths = cei.write_csv_files(frames, folder, include_bom=True)
-    local_paths = cei.write_csv_files(frames, tmp_path, include_bom=True)
+    folder_paths = inv.write_csv_files(inventory, folder, include_bom=True)
+    local_paths = inv.write_csv_files(inventory, tmp_path, include_bom=True)
     assert len(folder_paths) == len(local_paths) == len(ALL_TABLES)
     for folder_path in folder_paths:
         folder_csv = folder.files[folder_path]
@@ -700,58 +752,56 @@ def test_include_bom_starts_every_file_with_a_bom(frames: cei.CodeEnvFrames, tmp
         assert (tmp_path / folder_path.lstrip("/")).read_bytes() == folder_csv  # same bytes in both destinations
 
     packages_csv = folder.files["/codeenv_packages.csv"]
-    assert header_line(packages_csv) == "﻿" + ";".join(cei.PACKAGE_COLUMNS)
-    assert len(read_csv_bytes(packages_csv)) == len(frames.packages)
+    assert header_line(packages_csv) == "\ufeff" + ";".join(PACKAGE_COLUMNS)
+    assert len(read_csv_bytes(packages_csv)) == len(inventory["codeenv_packages"])
 
 
-@pytest.mark.parametrize(("include_bom", "header_start"), [(False, ""), (True, "﻿")])
+@pytest.mark.parametrize(("include_bom", "header_start"), [(False, ""), (True, "\ufeff")])
 def test_empty_datasets_are_still_written(tmp_path: Path, include_bom: bool, header_start: str) -> None:
-    written = cei.write_csv_files(cei.CodeEnvFrames(), tmp_path, include_bom=include_bom)
-    assert sorted(Path(path).name for path in written) == [
-        "codeenv_configs.csv",
-        "codeenv_errors.csv",
-        "codeenv_nodes.csv",
-        "codeenv_packages.csv",
-        "codeenv_permissions.csv",
-    ]
-    header = header_line((tmp_path / "codeenv_errors.csv").read_bytes())
-    assert header == header_start + ";".join(cei.ERROR_COLUMNS)
+    written = inv.write_csv_files(empty_inventory(), tmp_path, include_bom=include_bom)
+    assert sorted(Path(path).name for path in written) == [f"{table}.csv" for table in DATASET_TABLES]
+    header = header_line((tmp_path / "inventory_errors.csv").read_bytes())
+    assert header == header_start + ";".join(inv.ERRORS_TABLE.columns)
 
 
 @pytest.mark.parametrize("include_bom", [False, True])
 def test_csv_files_keep_non_ascii_text(tmp_path: Path, include_bom: bool) -> None:
     message = "Accès refusé au code env « std-py310 »"
-    cei.write_csv_files(cei.error_frames("design-prod", message), tmp_path, include_bom=include_bom)
-    errors = read_csv_bytes((tmp_path / "codeenv_errors.csv").read_bytes())
+    inv.write_csv_files(
+        inv.Inventory.from_error("design-prod", inv.CodeEnvs(), message), tmp_path, include_bom=include_bom
+    )
+    errors = read_csv_bytes((tmp_path / "inventory_errors.csv").read_bytes())
     assert list(errors["error"]) == [message]
 
 
-def test_write_excel_to_local_folder(frames: cei.CodeEnvFrames, tmp_path: Path) -> None:
-    written = cei.write_excel(frames, str(tmp_path), file_name="inv.xlsx", sub_path="reports")
+def test_write_excel_to_local_folder(inventory: inv.Inventory, tmp_path: Path) -> None:
+    written = inv.write_excel(inventory, str(tmp_path), file_name="inv.xlsx", sub_path="reports")
     assert written == str(tmp_path / "reports" / "inv.xlsx")
     sheets = pd.read_excel(written, sheet_name=None)
     assert sorted(sheets) == ALL_TABLES
-    assert len(sheets["packages"]) == len(frames.packages)
+    assert len(sheets["codeenv_packages"]) == len(inventory["codeenv_packages"])
 
 
-def test_write_excel_to_managed_folder(frames: cei.CodeEnvFrames) -> None:
+def test_write_excel_to_managed_folder(inventory: inv.Inventory) -> None:
     folder = FakeFolder()
-    written = cei.write_excel(frames, folder, sub_path="2026-12-03")
-    assert written == "/2026-12-03/codeenv_inventory.xlsx"
+    written = inv.write_excel(inventory, folder, sub_path="2026-12-03")
+    assert written == "/2026-12-03/dss_inventory.xlsx"
     sheets = pd.read_excel(io.BytesIO(folder.files[written]), sheet_name=None)
-    assert len(sheets["permissions"]) == len(frames.permissions)
+    assert len(sheets["codeenv_permissions"]) == len(inventory["codeenv_permissions"])
 
 
-def test_unknown_destination_is_rejected(frames: cei.CodeEnvFrames) -> None:
+def test_unknown_destination_is_rejected(inventory: inv.Inventory) -> None:
     with pytest.raises(TypeError, match=r"dataiku\.Folder") as caught:
-        cei.write_csv_files(frames, object())
-    assert isinstance(caught.value, cei.CodeEnvInventoryError)
+        inv.write_csv_files(inventory, object())
+    assert isinstance(caught.value, inv.DestinationError)
+    assert isinstance(caught.value, inv.InventoryError)
 
 
-def test_write_dss_datasets_rejects_views(frames: cei.CodeEnvFrames) -> None:
-    with pytest.raises(ValueError, match="Not a dataset table") as caught:
-        cei.write_dss_datasets(frames, {"matrix": "codeenv_matrix"})
-    assert isinstance(caught.value, cei.CodeEnvInventoryError)
+def test_write_dss_datasets_rejects_views(inventory: inv.Inventory) -> None:
+    with pytest.raises(ValueError, match="codeenv_matrix") as caught:
+        inv.write_dss_datasets(inventory, {"codeenv_matrix": "matrix"})
+    assert isinstance(caught.value, inv.UnknownTableError)
+    assert isinstance(caught.value, inv.InventoryError)
 
 
 @pytest.mark.parametrize(

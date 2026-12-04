@@ -1,12 +1,32 @@
 # dss-inventory
 
-A read-only inventory of the Dataiku DSS code envs on ARVAL's CDP platform, for the platform team that manages them.
+A read-only inventory of the Dataiku DSS nodes of ARVAL's CDP platform, code envs first, for the platform team that
+maintains and audits them.
 
 ## Language
 
 **Inventory**:
-The record of a node's code envs: their configuration, their requested and installed packages, and their permissions.
-_Avoid_: Audit, scan, report (a report is one way to write the inventory out)
+The record of what a node holds, area by area: today the node's own row (its default env) and its code envs (their
+configuration, requested and installed packages, and permissions). Facts only: judging them is an audit.
+_Avoid_: Scan, report (a report is one way to write the inventory out)
+
+**Area**:
+One part of a node the inventory reads, with its own tables: the node itself, its code envs. An area that cannot be
+read raises; one object of it that cannot be read (a code env) is an error row.
+_Avoid_: Module, section, domain, scope
+
+**Audit**:
+Judging an inventory through checks, each producing findings. Not built yet: the inventory is its input, and facts
+and judgements stay apart.
+_Avoid_: Inventory (the facts an audit judges), scan
+
+**Check**:
+One rule an audit applies to an inventory, such as "every requested package is pinned".
+_Avoid_: Test, rule, validation
+
+**Finding**:
+What a check reports about one object: which object, which check, what is wrong.
+_Avoid_: Issue (an issue is a work item in `.scratch/`), error (an error row says what could not be read)
 
 **Node**:
 One DSS instance, Design or Automation, whose code envs are inventoried.

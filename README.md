@@ -1,18 +1,21 @@
 # dss-inventory
 
-Code env inventory for Dataiku DSS 13.2: for one code env or for all code envs of a node,
-get pandas DataFrames of **requested vs installed packages**, **configuration**, **permissions** and each
-node's **default env**.
+Inventory of Dataiku DSS 13.2 nodes, for maintaining and auditing the platform. It reads a node area by area and
+returns pandas DataFrames with fixed columns. Two areas today:
 
-Read-only: up to three API calls per code env (its definition, its log list, its latest build log), plus one per
-node for its default env; no usage lookup.
+- **Node**: the node's own row, with its **default env**.
+- **CodeEnvs**: for one code env or for all code envs of a node, **requested vs installed packages**,
+  **configuration** (with creation and latest build) and **permissions**.
+
+Read-only: one API call per node for its default env, then up to three per code env (its definition, its log list,
+its latest build log); no usage lookup.
 
 ## Use it in DSS
 
 1. Copy the folder `src/dss_inventory/`, with its `codeenvs/` sub-folder, into the project library as
    `lib/python/dss_inventory/` (`Libraries`): create the folders, then each file with its content.
 2. Create a Python recipe with no input and 5 dataset outputs
-   (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `codeenv_nodes`, `codeenv_errors`)
+   (`codeenv_packages`, `codeenv_configs`, `codeenv_permissions`, `inventory_nodes`, `inventory_errors`)
    and paste one of the two recipes into it:
    - `dss/recipe_codeenv_inventory_local.py` reads the node running the recipe, with no node list and no user
      secrets. Set `NODE_LABEL` in it (the node's name in the `node` column) and skip step 3.
@@ -27,47 +30,53 @@ node for its default env; no usage lookup.
    ```
    Store each remote node's API key as a user secret under the name given in `secret`.
 4. Run it as an admin, or a user with *Manage all code envs* on every node it reads. Without admin rights, each
-   node's default env stays empty in `codeenv_nodes`, with a row in `codeenv_errors`. Reading an env's logs is
+   node's default env stays empty in `inventory_nodes`, with a row in `inventory_errors`. Reading an env's logs is
    assumed to need the same right as reading the env (only tested with an admin key).
 5. Optional: add a managed folder output and set `REPORT_FOLDER` in the recipe to get a dated
    Excel workbook and CSV files. The CSVs are UTF-8 with `;` separators and, since 2026-12-03, no BOM.
    To open them in Excel, use the workbook from the same run, or set `CSV_INCLUDE_BOM = True` in the recipe
    (without a BOM, French Excel garbles accents when a CSV is opened by double-click).
 
-A node or code env that cannot be read (including a node that rejects its API key) becomes a row in
-`codeenv_errors` and the run goes on. So does a build log that cannot be read or recognised: the env keeps its rows,
-with empty build columns. A missing or invalid node list (unknown key, `secret` without `url`, `url`
-not starting with http(s)://, duplicate label) or a missing user secret fails the job
-([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)). The local-node recipe reads a single node, so
-a code env list it cannot read fails the job instead of becoming an error row.
+A code env that cannot be read or parsed becomes a row in `inventory_errors` and the run goes on. So does a build log
+that cannot be read or recognised: the env keeps its rows, with empty build columns. An area of a node that cannot be
+read (its code env list refused, a node down or rejecting its API key) raises `AreaReadError`: the node-list recipe
+records it as a row in `inventory_errors` and goes on with the next node, the local-node recipe fails. A missing or
+invalid node list (unknown key, `secret` without `url`, `url` not starting with http(s)://, duplicate label) or a
+missing user secret fails the job ([ADR 0001](docs/adr/0001-partial-inventory-with-error-rows.md)).
 
 In a notebook:
 
 ```python
 import dataiku
-import dss_inventory as cei
+import dss_inventory as inv
 
 client = dataiku.api_client()
-frames = cei.get_code_env_frames(client, "cdp-std-py310-2026q4")  # one code env
-frames = cei.get_all_code_env_frames(client, node_label="design-dev")  # all code envs
-frames.packages  # env_name, package, requested_spec, installed_version, status, ...
-cei.find_package(frames.packages, "pandas")
-cei.package_matrix(frames.packages, ["pandas", "numpy"])
+inventory = inv.read_node(client, "design-dev", [inv.Node(), inv.CodeEnvs()])  # the node and all its code envs
+inventory["codeenv_packages"]  # env_name, package, requested_spec, installed_version, status, ...
+inv.codeenvs.find_package(inventory["codeenv_packages"], "pandas")
+inv.codeenvs.package_matrix(inventory["codeenv_packages"], ["pandas", "numpy"])
+inv.codeenvs.read_one(client, "cdp-std-py310-2026q4")  # one code env
 ```
 
-## The five DataFrames
+`CodeEnvs(languages=["PYTHON", "R"], name_pattern="^cdp-", include_raw_desc=True)` narrows or widens the code env
+area. `Inventory.concat([...])` merges nodes; `write_dss_datasets`, `write_csv_files` and `write_excel` write an
+inventory, the last two with the views of each area (`codeenv_matrix`, `codeenv_version_spread`,
+`codeenv_requested_issues`).
 
-| DataFrame | One row per | Key columns |
+## The five tables
+
+| Table | One row per | Key columns |
 |---|---|---|
-| `packages` | code env (x version) x package | `requested_spec`, `installed_version`, `status` |
-| `configs` | code env (x version) | `python_interpreter`, `core_packages_set`, `env_owner`, `usable_by_all`, and the [creation and build columns](#creation-and-build-columns) |
-| `permissions` | code env x grantee | `grantee_type`, `grantee`, `can_use`, `can_update`, `can_manage_users` |
-| `nodes` | node (all code envs only) | `default_python_env`: the env projects get when they choose none, `BUILTIN` for DSS's built-in env, empty when unknown |
-| `errors` | code env or node that could not be read | `error` |
+| `codeenv_packages` | code env (x version) x package | `requested_spec`, `installed_version`, `status` |
+| `codeenv_configs` | code env (x version) | `python_interpreter`, `core_packages_set`, `env_owner`, `usable_by_all`, and the [creation and build columns](#creation-and-build-columns) |
+| `codeenv_permissions` | code env x grantee | `grantee_type`, `grantee`, `can_use`, `can_update`, `can_manage_users` |
+| `inventory_nodes` | node | `default_python_env`: the env projects get when they choose none, `BUILTIN` for DSS's built-in env, empty when unknown |
+| `inventory_errors` | code env, or area of a node, that could not be read | `area`, `object` (`PYTHON/<env name>`, empty for a whole area), `error` |
 
-Columns are fixed by `DATASET_COLUMNS` in the module, and kept even when a DataFrame is empty.
+Each table's columns are fixed by its `Table` in the package (`codeenvs.PACKAGES_TABLE`, `NODES_TABLE`...), and kept
+even when it has no rows. A table is written to the dataset of the same name unless the recipe renames it.
 
-Statuses in `packages` (the same definitions as the `STATUS_*` constants in the module):
+Statuses in `codeenv_packages` (the same definitions as the `STATUS_*` constants of `dss_inventory.codeenvs`):
 
 | Status | Meaning |
 |---|---|
@@ -84,7 +93,7 @@ Environment markers are evaluated for the env's Python on Linux. A marker that c
 
 ## Creation and build columns
 
-The last seven columns of `configs` say how fresh an env is. Dates are in UTC, whatever the time zone of the node.
+The last seven columns of `codeenv_configs` say how fresh an env is. Dates are in UTC, whatever the time zone of the node.
 
 | Column | Meaning |
 |---|---|
@@ -95,7 +104,7 @@ The last seven columns of `configs` say how fresh an env is. Dates are in UTC, w
 | `last_rebuild_date` | when the env was last rebuilt from scratch ("Rebuild env" in DSS); empty if never |
 | `spec_changed_since_build` | whether the requested list, or the packages DSS adds to it (core packages, Jupyter support), changed since the latest build attempt: a save that was never built. Comments and line order don't count |
 
-Outcomes in `last_build_outcome` (the same definitions as the `BUILD_OUTCOME_*` constants in the module):
+Outcomes in `last_build_outcome` (the same definitions as the `BUILD_OUTCOME_*` constants of `dss_inventory.codeenvs`):
 
 | Outcome | Meaning |
 |---|---|

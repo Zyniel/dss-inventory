@@ -1,4 +1,4 @@
-"""Build columns of the configs table, read from a code env's build logs (ADR 0003).
+"""Build columns of the codeenv_configs table, read from a code env's build logs (ADR 0003).
 
 The log text is not a documented format: a log that holds no step banner raises, and the caller turns that into an
 error row.
@@ -8,12 +8,21 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from typing import Protocol, TypedDict
 
 import pandas as pd
 
 from dss_inventory.codeenvs.requirements import clean_lines
-from dss_inventory.inventory import BUILD_COLUMNS, Payload, Row, utc_timestamp
+from dss_inventory.inventory import Payload, Row, Settings, utc_timestamp
+
+# Last columns of codeenv_configs, read from the env's build logs, not its definition (set by read_build_columns).
+BUILD_COLUMNS = (
+    "last_build_date",
+    "last_build_by",
+    "last_build_outcome",
+    "last_rebuild_date",
+    "spec_changed_since_build",
+)
 
 # Logs of a Design-node Python env that record its builds (names in list_logs()): the creation build, written
 # once, and every later update or rebuild, appended to one file. Only these envs have their logs read: the logs of
@@ -45,7 +54,7 @@ TIME_ZONE_STEP_SECONDS = 15 * 60
 # second, so a larger difference means the gap is not a time zone offset.
 TIME_ZONE_TOLERANCE_SECONDS = 5 * 60
 
-# Outcome of an env's latest build attempt (last_build_outcome column of configs), set by build_outcome:
+# Outcome of an env's latest build attempt (last_build_outcome column of codeenv_configs), set by build_outcome:
 #   SUCCESS  DSS listed the installed packages after the last package install of the latest build log
 #   FAILED   the last package install stopped before DSS listed the installed packages, or none was reached
 BUILD_OUTCOME_SUCCESS = "SUCCESS"
@@ -160,7 +169,23 @@ def empty_build_columns() -> Row:
     return {column: None for column in BUILD_COLUMNS}
 
 
-def read_build_columns(code_env: Any, raw_env: Payload) -> Row:
+class CodeEnvHandle(Protocol):
+    """The calls made on a code env handle (client.get_code_env(lang, name)): its definition and its logs."""
+
+    def get_settings(self) -> Settings:
+        """The env's settings: get_raw() is its definition."""
+        ...
+
+    def list_logs(self) -> list[Payload]:
+        """The env's logs: name, lastModified (epoch ms, UTC), totalSize..."""
+        ...
+
+    def get_log(self, log_name: str) -> str:
+        """The whole text of one log."""
+        ...
+
+
+def read_build_columns(code_env: CodeEnvHandle, raw_env: Payload) -> Row:
     """Build columns of an env's configs rows, read from its log list and its latest build log.
 
     The latest build log is the update log when there is one (updates and rebuilds), else the creation log.

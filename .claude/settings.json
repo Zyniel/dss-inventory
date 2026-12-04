@@ -12,6 +12,18 @@
             "statusMessage": "Python 3.9 and ruff gate"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv",
+            "args": ["run", "--no-project", "--quiet", "${CLAUDE_PROJECT_DIR}/claude-setup/dss_python_gate.py"],
+            "timeout": 60,
+            "statusMessage": "Python 3.9 and ruff check of changed files"
+          }
+        ]
       }
     ]
   }

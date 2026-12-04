@@ -36,7 +36,7 @@ CODING_STANDARDS.md              Public API, data model and code rules, read at 
 docs/adr/                        Decisions, one file each. docs/agents/ configures the Matt Pocock skills.
 .scratch/<feature>/issues/       Open work, one file per issue with a Status line.
 claude-setup/                    Generic Dataiku engineer guide (the base coding standard) and its quality-gate hook,
-                                 which .claude/settings.json runs after each edit.
+                                 which .claude/settings.json runs after each edit and each Bash command.
 ```
 
 ## Commands

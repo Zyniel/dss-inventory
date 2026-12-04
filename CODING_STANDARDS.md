@@ -12,7 +12,7 @@ does not apply).
 ## Checked by tooling, so not reviewed by hand
 
 `uv run scripts/check.py` (the pre-commit hook and CI run it) and `claude-setup/dss_python_gate.py` (Claude runs it
-after each edit) enforce these:
+after each edit and each Bash command) enforce these:
 
 - Python 3.9 syntax and features: ruff `target-version = "py39"`, the gate, the tests on Python 3.9.
 - pandas 1.3.5: the tests run against it.

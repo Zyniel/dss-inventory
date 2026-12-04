@@ -28,7 +28,7 @@ examples/dss/recipe_inventory_local.py  Same outputs for the local node only: no
 tests/                           pytest: fakes.py (fake DSS client, folder, and the DSS a recipe runs in), conftest.py,
                                  tests; test_recipe*.py run each example recipe whole against fake dataiku modules.
 tests/fixtures/dss-13.4.4/       Definitions and build logs of three envs, the exact bytes a DSS 13.4.4 node served.
-scripts/check.py                 Every check a change must pass; .githooks/pre-commit runs it.
+scripts/check.py                 Every check a change must pass; .githooks/pre-commit and CI run it.
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
 scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions, log lists and the env list as JSON
                                  (fixture material).

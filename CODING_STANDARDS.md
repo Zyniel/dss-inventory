@@ -11,7 +11,7 @@ does not apply).
 
 ## Checked by tooling, so not reviewed by hand
 
-`uv run scripts/check.py` (the pre-commit hook runs it) and `claude-setup/dss_python_gate.py` (Claude runs it
+`uv run scripts/check.py` (the pre-commit hook and CI run it) and `claude-setup/dss_python_gate.py` (Claude runs it
 after each edit) enforce these:
 
 - Python 3.9 syntax and features: ruff `target-version = "py39"`, the gate, the tests on Python 3.9.

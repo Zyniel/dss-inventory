@@ -1,14 +1,18 @@
 """PostToolUse quality gate for the dataiku-python-engineer subagent.
 
-Claude Code runs this script after every Edit/Write made by the subagent.
-It receives the hook event as JSON on stdin and checks the edited file:
+Claude Code runs this script after every Edit/Write and every Bash command.
+It receives the hook event as JSON on stdin and checks the Python and Markdown
+files of the project (CLAUDE_PROJECT_DIR):
 
-1. Python-version gate: the file must parse and only use stdlib/typing
+1. Python-version gate: a Python file must parse and only use stdlib/typing
    features available on the DSS code-env Python (default 3.9).
-2. Ruff: format the file, apply safe fixes, report what is left.
+2. Ruff, with the project's settings and excludes: after an Edit/Write, format the
+   edited file and apply safe fixes; after Bash, only report on the files git sees
+   as changed since the last commit or new. Markdown files are only formatted
+   (their Python blocks). Files outside the project are skipped.
 
 Exit codes (Claude Code PostToolUse contract):
-    0 -> nothing to report (or file is not Python / tools unavailable)
+    0 -> nothing to report (or no project file to check / tools unavailable)
     2 -> problems found; stderr is shown to the subagent so it fixes them
 
 Configuration (environment variables):
@@ -29,9 +33,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 DEFAULT_TARGET = "3.9"
 RUFF_TIMEOUT_SECONDS = 40
+GIT_TIMEOUT_SECONDS = 10
+# Suffixes of the files the gate checks: Python, and Markdown for its Python blocks.
+CHECKED_SUFFIXES = (".py", ".md")
 
 # Module-level names that do not exist before the given Python version.
 # Key: (module, name). Value: (major, minor) where the name first appeared.
@@ -306,13 +314,26 @@ def find_ruff(project_dir: Path) -> list[str] | None:
     return None
 
 
-def run_ruff(ruff_command: list[str], file_path: Path, project_dir: Path) -> list[str]:
-    """Format the file, apply safe fixes, and return remaining diagnostics."""
+def run_ruff(
+    ruff_command: list[str], file_paths: list[Path], project_dir: Path, fix: bool
+) -> list[str]:
+    """Run ruff on the files with the project's settings, return what is left.
+
+    With fix, ruff formats the files and applies its safe fixes; without, it only
+    reports. Markdown files are formatted (their Python blocks), not linted.
+    --force-exclude leaves out the files the project's ruff settings exclude, even
+    when they are named on the command line.
+    """
     problems: list[str] = []
 
-    # ruff_command is a resolved executable path, file_path comes from Claude Code.
+    format_arguments = ["format", "--force-exclude"]
+    if not fix:
+        format_arguments.append("--check")
+    all_paths = [str(file_path) for file_path in file_paths]
+    # ruff_command is a resolved executable path, the files come from the hook event
+    # or from git.
     format_result = subprocess.run(  # noqa: S603
-        [*ruff_command, "format", str(file_path)],
+        [*ruff_command, *format_arguments, *all_paths],
         cwd=project_dir,
         capture_output=True,
         text=True,
@@ -320,10 +341,20 @@ def run_ruff(ruff_command: list[str], file_path: Path, project_dir: Path) -> lis
         check=False,
     )
     if format_result.returncode != 0:
-        problems.append(f"ruff format failed:\n{format_result.stderr.strip()}")
+        format_output = (format_result.stdout + format_result.stderr).strip()
+        if fix:
+            problems.append(f"ruff format failed:\n{format_output}")
+        else:
+            problems.append(f"ruff format would reformat:\n{format_output}")
 
+    python_paths = [str(path) for path in file_paths if path.suffix == ".py"]
+    if not python_paths:
+        return problems
+    check_arguments = ["check", "--force-exclude", "--output-format", "concise"]
+    if fix:
+        check_arguments.append("--fix")
     check_result = subprocess.run(  # noqa: S603
-        [*ruff_command, "check", "--fix", "--output-format", "concise", str(file_path)],
+        [*ruff_command, *check_arguments, *python_paths],
         cwd=project_dir,
         capture_output=True,
         text=True,
@@ -332,15 +363,48 @@ def run_ruff(ruff_command: list[str], file_path: Path, project_dir: Path) -> lis
     )
     if check_result.returncode != 0:
         remaining_output = (check_result.stdout + check_result.stderr).strip()
-        problems.append(
-            f"ruff check found issues it could not fix:\n{remaining_output}"
-        )
+        if fix:
+            problems.append(
+                f"ruff check found issues it could not fix:\n{remaining_output}"
+            )
+        else:
+            problems.append(f"ruff check found issues:\n{remaining_output}")
 
     return problems
 
 
-def read_edited_file_path() -> Path | None:
-    """Read the hook event from stdin and return the edited file, if any."""
+def list_changed_files(project_dir: Path) -> list[Path]:
+    """Return the files git sees as changed since HEAD, or new and not ignored."""
+    git_path = shutil.which("git")
+    if git_path is None:
+        return []
+    git_listings = [
+        ["diff", "--name-only", "--relative", "-z", "HEAD"],
+        ["ls-files", "--others", "--exclude-standard", "-z"],
+    ]
+    file_paths: list[Path] = []
+    for git_arguments in git_listings:
+        # git_path is a resolved executable path, the arguments are fixed.
+        result = subprocess.run(  # noqa: S603
+            [git_path, *git_arguments],
+            cwd=project_dir,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        # Not a git repository, or no commit yet: nothing to compare with.
+        if result.returncode != 0:
+            continue
+        for relative_path in result.stdout.split("\0"):
+            if relative_path:
+                file_paths.append(project_dir / relative_path)
+    return file_paths
+
+
+def read_hook_event() -> dict[str, Any] | None:
+    """Read the hook event JSON from stdin; None when there is none."""
     raw_event = sys.stdin.read()
     if not raw_event.strip():
         return None
@@ -348,6 +412,13 @@ def read_edited_file_path() -> Path | None:
         event = json.loads(raw_event)
     except json.JSONDecodeError:
         return None
+    if not isinstance(event, dict):
+        return None
+    return event
+
+
+def edited_file_path(event: dict[str, Any]) -> Path | None:
+    """Return the file an Edit/Write event changed, as an absolute path, if any."""
     tool_input = event.get("tool_input") or {}
     file_path_value = tool_input.get("file_path")
     if not file_path_value:
@@ -359,24 +430,57 @@ def read_edited_file_path() -> Path | None:
     return file_path
 
 
+def is_inside(file_path: Path, directory: Path) -> bool:
+    """Return True if the file is in the directory or one of its sub-folders."""
+    try:
+        file_path.resolve().relative_to(directory.resolve())
+    except ValueError:
+        return False
+    return True
+
+
 def main() -> int:
     """Entry point. Returns the process exit code."""
-    file_path = read_edited_file_path()
-    if file_path is None or file_path.suffix != ".py" or not file_path.is_file():
+    event = read_hook_event()
+    if event is None:
+        return 0
+    project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
+
+    # After Bash, report on every changed file (a command can write any of them) and
+    # change none. After an edit, fix the edited file if it is one of the project's:
+    # scratch files elsewhere follow no project's rules.
+    if event.get("tool_name") == "Bash":
+        candidate_paths = list_changed_files(project_dir)
+        fix = False
+        subject = "the files changed since the last commit"
+    else:
+        edited_path = edited_file_path(event)
+        if edited_path is None or not is_inside(edited_path, project_dir):
+            return 0
+        candidate_paths = [edited_path]
+        fix = True
+        subject = str(edited_path)
+
+    file_paths: list[Path] = []
+    for candidate_path in candidate_paths:
+        if candidate_path.suffix in CHECKED_SUFFIXES and candidate_path.is_file():
+            file_paths.append(candidate_path)
+    if not file_paths:
         return 0
 
-    project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
     target = parse_target_version(os.environ.get("DSS_PYTHON_TARGET", DEFAULT_TARGET))
-    source = file_path.read_text(encoding="utf-8")
-
-    problems = check_python_version(source, str(file_path), target)
+    problems: list[str] = []
+    for file_path in file_paths:
+        if file_path.suffix == ".py":
+            source = file_path.read_text(encoding="utf-8")
+            problems.extend(check_python_version(source, str(file_path), target))
 
     skip_ruff = os.environ.get("DSS_GATE_SKIP_RUFF") == "1"
     if not skip_ruff:
         ruff_command = find_ruff(project_dir)
         if ruff_command is not None:
             try:
-                problems.extend(run_ruff(ruff_command, file_path, project_dir))
+                problems.extend(run_ruff(ruff_command, file_paths, project_dir, fix))
             except subprocess.TimeoutExpired:
                 problems.append("ruff timed out; run it manually before reporting.")
 
@@ -384,7 +488,7 @@ def main() -> int:
         return 0
 
     print(
-        f"Quality gate failed for {file_path}. Fix these before continuing:",
+        f"Quality gate failed for {subject}. Fix these before continuing:",
         file=sys.stderr,
     )
     for problem in problems:

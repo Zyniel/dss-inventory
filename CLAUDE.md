@@ -28,15 +28,17 @@ examples/dss/recipe_inventory_local.py  Same outputs for the local node only: no
 tests/                           pytest: fakes.py (fake DSS client, folder, and the DSS a recipe runs in), conftest.py,
                                  tests; test_recipe*.py run each example recipe whole against fake dataiku modules.
 tests/fixtures/dss-13.4.4/       Definitions and build logs of three envs, the exact bytes a DSS 13.4.4 node served.
-scripts/check.py                 Every check a change must pass; .githooks/pre-commit runs it.
+scripts/check.py                 Every check a change must pass; .githooks/pre-commit and CI run it.
 scripts/run_against_node.py      Workstation tool: run against a live node, write Excel + CSV to output/.
 scripts/dump_code_env_raw.py     Workstation tool: save raw code env definitions, log lists and the env list as JSON
                                  (fixture material).
+scripts/node_settings.py         Node URL and API key of the two workstation tools: --env-file, else the environment,
+                                 else .env.
 CODING_STANDARDS.md              Public API, data model and code rules, read at review time.
 docs/adr/                        Decisions, one file each. docs/agents/ configures the Matt Pocock skills.
 .scratch/<feature>/issues/       Open work, one file per issue with a Status line.
 claude-setup/                    Generic Dataiku engineer guide (the base coding standard) and its quality-gate hook,
-                                 which .claude/settings.json runs after each edit.
+                                 which .claude/settings.json runs after each edit and each Bash command.
 ```
 
 ## Commands
@@ -60,7 +62,8 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
 
 - **Runs inside DSS.** The library is one package, `src/dss_inventory/`, copied by hand into a project library
   (ADR 0004): keep it near ten files, none much above 400 lines. pandas and `packaging` are its required
-  dependencies (`packaging` comes with DSS's core packages, to check on 13.2.4), `openpyxl` is optional, and it has
+  dependencies (`packaging` comes with the built-in env and with Jupyter support, not with the core packages: run
+  the recipe in one of those or request it), `openpyxl` is optional, and it has
   no CLI or client factory (both were removed on purpose).
 - **The library reads the node behind the client it is given** (ADR 0002). It has no code that chooses nodes or
   handles their URLs and API keys: the caller (an example recipe) owns the node list and builds the clients.
@@ -73,7 +76,8 @@ columns or the error handling. Its mechanical rules are checked by `scripts/chec
   Managed folders are written with `upload_data(path, bytes)`, which works for every folder storage;
   never use `get_path()` (local filesystem folders only).
 - API keys and hostnames stay out of the repo. Workstation scripts read `DKU_DSS_URL` / `DKU_API_KEY` from
-  the environment. The node-list example recipe reads its node list from the project variable `inventory_nodes`
+  one source: the file given with `--env-file`, else the environment, else `.env` (`.env` and `.env.*` are
+  git-ignored). The node-list example recipe reads its node list from the project variable `inventory_nodes`
   (JSON list of `{"label", "url", "secret"}`, `url` null for the node running the recipe) and remote-node
   keys from the running user's secrets.
 
@@ -105,6 +109,13 @@ Verified on a live DSS 13.4.4 Design node (2026-12-04, `.scratch/codeenv-build-d
 - `get_log()` text is decoded as ISO-8859-1 by `requests` (text/plain, no charset): non-ASCII comes out garbled.
 - `isUptodate` in the env list is always false: useless.
 
+Verified on local Docker DSS 13.0.0 and 13.4.4 Design nodes (2026-12-04, `.scratch/live-validation/issues/01-run-inventory-on-dev-design.md`, Comments):
+- `packaging` is not a core package: `minimal-requirements-PANDAS13/PANDAS22-noconda.txt` hold pandas, numpy,
+  python-dateutil, pytz, urllib3 and requests only. Jupyter support installs `ipykernel==6.23.3` for PYTHON39 and
+  PYTHON310 (`resources/code-envs/python/PYTHON3x/ipykernel-requirements-noconda.txt`, which overrides the top-level
+  list's 5.5.6), and that requires `packaging`. The built-in env has it (24.0 on 13.0.0, 24.2 on 13.4.4).
+- `get_instance_info().node_type` is `DESIGN` on both; an admin API key reads every area.
+
 **Assumed, not yet checked on a live node** (`.scratch/live-validation/issues/02-dump-automation-payloads.md`):
 - Automation nodes: package lists under `versions[]` (versioned), `currentVersion` (single) or
   `noVersion` (plugin / external), owner at the top level.
@@ -119,8 +130,10 @@ Verified on a live DSS 13.4.4 Design node (2026-12-04, `.scratch/codeenv-build-d
 
 ## Status
 
-Tested against the real `dataikuapi` 13.2.4 client over a faked HTTP layer, **not yet run against a live DSS
-node**, except for the build columns of `codeenv_configs`, whose rules were checked on a local DSS 13.4.4 Design node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`.
+Tested against fakes, and run with the real `dataikuapi` 13.2.4 client on local Docker DSS 13.0.0 and 13.4.4 Design
+nodes (2026-12-04, issue 01 Comments; 13.0.0 had no code env). **Not yet run against a CDP node** (13.2.4) nor any
+Automation node. Open work is under `.scratch/*/issues/`, starting with `.scratch/live-validation/`. Live runs on
+this workstation: `.scratch/live-validation/local-docker-nodes.md` (nodes, ports, settings files, API keys).
 
 ## Agent skills
 

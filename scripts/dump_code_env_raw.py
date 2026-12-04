@@ -4,10 +4,11 @@ The parsing in dss_inventory assumes some DSS payload shapes that were never che
 a live node (Automation 'versions' / 'currentVersion' / 'noVersion', R lists, user
 permissions). Dump a few real definitions, check them, and turn them into tests.
 
-    $env:DKU_DSS_URL = "https://<node>:<port>"
-    $env:DKU_API_KEY = "<admin key>"
-    uv run python scripts/dump_code_env_raw.py --node-label automation-dev --env my-env
+    uv run python scripts/dump_code_env_raw.py --node-label automation-dev --env my-env --env-file .env.automation-dev
     uv run python scripts/dump_code_env_raw.py --node-label automation-dev --all --limit 5
+
+The node URL and an admin key come from DKU_DSS_URL and DKU_API_KEY: in the file given with --env-file, else the
+environment, else .env (scripts/node_settings.py).
 
 Files land in ./output/raw/<node-label>/ (git-ignored):
     <lang>__code_envs.json     the node's env list entries for the language (list_code_envs())
@@ -21,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import dss_inventory as inv
 from dss_inventory.codeenvs import list_code_env_summaries
+from node_settings import SettingsError, add_env_file_argument, read_node_settings
 
 
 def write_json(file_path: Path, payload: Any) -> Path:
@@ -54,7 +55,7 @@ def main() -> int:
 
     Returns:
         The process exit code: 0 on success, 1 when the node's env list or any env cannot be read,
-        2 when the environment or the arguments are incomplete.
+        2 when the node URL, the API key or the arguments are missing.
     """
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -64,12 +65,13 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="dump every env of the language")
     parser.add_argument("--limit", type=int, default=0, help="with --all: stop after N envs (0 = no limit)")
     parser.add_argument("--out-dir", default="output/raw", help="output root directory")
+    add_env_file_argument(parser)
     arguments = parser.parse_args()
 
-    dss_url = os.environ.get("DKU_DSS_URL")
-    api_key = os.environ.get("DKU_API_KEY")
-    if not dss_url or not api_key:
-        print("Set DKU_DSS_URL and DKU_API_KEY first.", file=sys.stderr)
+    try:
+        dss_url, api_key = read_node_settings(arguments.env_file)
+    except SettingsError as error:
+        print(error, file=sys.stderr)
         return 2
     if not arguments.env and not arguments.all:
         print("Give --env <name> or --all.", file=sys.stderr)
